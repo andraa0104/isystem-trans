@@ -1,0 +1,418 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "mysql"
+  url      = env("DATABASE_URL")
+}
+
+// ==========================================================
+// ENUMS
+// ==========================================================
+
+enum DriverPosition {
+  DRIVER
+  ASISTEN_DRIVER
+}
+
+enum SpjStatus {
+  DRAFT
+  ON_TRIP
+  ARRIVED
+  VERIFIED_ACCOUNTING
+  CLOSED
+}
+
+enum FuelCategory {
+  HOME
+  GO
+}
+
+enum ExpenseGroup {
+  TRANSPORTASI
+  HOTEL
+  MAKAN
+  LAIN_LAIN
+  UANG_SAKU
+}
+
+enum GpsEventType {
+  INTERVAL
+  DEPART
+  FUEL_GO
+  EXPENSE
+  ARRIVE
+}
+
+// ==========================================================
+// 1. ROLES, MENUS, USERS, DYNAMIC PERMISSIONS, AI & OTA CONFIGS
+// ==========================================================
+
+model Role {
+  id          Int      @id @default(autoincrement())
+  code        String   @unique @db.VarChar(50)
+  name        String   @db.VarChar(100)
+  description String?  @db.VarChar(255)
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamp(0)
+
+  users User[]
+
+  @@map("roles")
+}
+
+model Menu {
+  id              Int     @id @default(autoincrement())
+  code            String  @unique @db.VarChar(50)
+  name            String  @db.VarChar(100)
+  route           String  @db.VarChar(150)
+  icon            String? @db.VarChar(50)
+  parentId        Int?    @map("parent_id")
+  sortOrder       Int     @default(0) @map("sort_order")
+  isMobileVisible Boolean @default(false) @map("is_mobile_visible")
+
+  parent      Menu?                @relation("MenuHierarchy", fields: [parentId], references: [id], onDelete: SetNull)
+  children    Menu[]               @relation("MenuHierarchy")
+  permissions UserMenuPermission[]
+
+  @@map("menus")
+}
+
+model Vehicle {
+  id                  Int       @id @default(autoincrement())
+  vehicleCode         String    @unique @map("vehicle_code") @db.VarChar(30)
+  plateNumber         String    @unique @map("plate_number") @db.VarChar(25)
+  vehicleType         String    @map("vehicle_type") @db.VarChar(50)
+  acquisitionYear     Int?      @map("acquisition_year") @db.Year
+  currentKm           Int       @default(0) @map("current_km")
+  currentFuelStock    Decimal   @default(0.0000) @map("current_fuel_stock") @db.Decimal(10, 4)
+  currentFuelAvgPrice Decimal   @default(0.00) @map("current_fuel_avg_price") @db.Decimal(12, 2)
+  lastLat             Decimal?  @map("last_lat") @db.Decimal(10, 7)
+  lastLng             Decimal?  @map("last_lng") @db.Decimal(10, 7)
+  lastSpeed           Decimal?  @map("last_speed") @db.Decimal(6, 2)
+  lastTrackedAt       DateTime? @map("last_tracked_at") @db.Timestamp(0)
+  isActive            Boolean   @default(true) @map("is_active")
+  createdAt           DateTime  @default(now()) @map("created_at") @db.Timestamp(0)
+  updatedAt           DateTime  @updatedAt @map("updated_at") @db.Timestamp(0)
+
+  spjOrders       SpjOrder[]
+  fuelLogs        FuelLog[]
+  vehicleServices VehicleService[]
+  gpsTracks       GpsTrack[]
+
+  @@map("vehicles")
+}
+
+model Driver {
+  id         Int            @id @default(autoincrement())
+  nik        String         @unique @db.VarChar(30)
+  name       String         @db.VarChar(120)
+  position   DriverPosition
+  baseSalary Decimal        @default(0.00) @map("base_salary") @db.Decimal(15, 2)
+  phone      String?        @db.VarChar(30)
+  isActive   Boolean        @default(true) @map("is_active")
+  createdAt  DateTime       @default(now()) @map("created_at") @db.Timestamp(0)
+  updatedAt  DateTime       @updatedAt @map("updated_at") @db.Timestamp(0)
+
+  users             User[]
+  primarySpjOrders  SpjOrder[]       @relation("PrimaryDriver")
+  assistantSpjOrder SpjOrder[]       @relation("AssistantDriver")
+  fuelLogs          FuelLog[]
+  allowanceLogs     AllowanceLog[]
+  vehicleServices   VehicleService[]
+  gpsTracks         GpsTrack[]
+
+  @@map("drivers")
+}
+
+model User {
+  id           Int       @id @default(autoincrement())
+  roleId       Int       @map("role_id")
+  driverId     Int?      @map("driver_id")
+  name         String    @db.VarChar(120)
+  username     String    @unique @db.VarChar(60)
+  email        String?   @unique @db.VarChar(120)
+  phone        String?   @db.VarChar(30)
+  passwordHash String    @map("password_hash") @db.VarChar(255)
+  isActive     Boolean   @default(true) @map("is_active")
+  lastLoginAt  DateTime? @map("last_login_at") @db.Timestamp(0)
+  createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamp(0)
+  updatedAt    DateTime  @updatedAt @map("updated_at") @db.Timestamp(0)
+
+  role        Role                 @relation(fields: [roleId], references: [id])
+  driver      Driver?              @relation(fields: [driverId], references: [id], onDelete: SetNull)
+  permissions UserMenuPermission[]
+
+  updatedAiConfigs AiConfig[]
+  otaReleases      MobileOtaRelease[]
+  createdSpjs      SpjOrder[]         @relation("SpjCreatedBy")
+  verifiedSpjs     SpjOrder[]         @relation("SpjVerifiedBy")
+  approvedSpjs     SpjOrder[]         @relation("SpjApprovedBy")
+  createdFuelLogs  FuelLog[]
+  createdExpenses  TripExpense[]
+  createdServices  VehicleService[]
+
+  @@map("users")
+}
+
+model UserMenuPermission {
+  id         Int     @id @default(autoincrement())
+  userId     Int     @map("user_id")
+  menuId     Int     @map("menu_id")
+  canView    Boolean @default(false) @map("can_view")
+  canCreate  Boolean @default(false) @map("can_create")
+  canEdit    Boolean @default(false) @map("can_edit")
+  canDelete  Boolean @default(false) @map("can_delete")
+  canApprove Boolean @default(false) @map("can_approve")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  menu Menu @relation(fields: [menuId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, menuId], map: "uq_user_menu")
+  @@map("user_menu_permissions")
+}
+
+model AiConfig {
+  id                     Int      @id @default(autoincrement())
+  provider               String   @default("GOOGLE_GEMINI") @db.VarChar(50)
+  apiKeyEncrypted        String?  @map("api_key_encrypted") @db.Text
+  activeModel            String   @default("gemini-2.5-flash") @map("active_model") @db.VarChar(100)
+  isOcrEnabled           Boolean  @default(true) @map("is_ocr_enabled")
+  minConfidenceThreshold Decimal  @default(0.75) @map("min_confidence_threshold") @db.Decimal(4, 2)
+  updatedBy              Int?     @map("updated_by")
+  updatedAt              DateTime @updatedAt @map("updated_at") @db.Timestamp(0)
+
+  updater User? @relation(fields: [updatedBy], references: [id], onDelete: SetNull)
+
+  @@map("ai_configs")
+}
+
+model MobileOtaRelease {
+  id             Int      @id @default(autoincrement())
+  version        String   @unique @db.VarChar(50)
+  bundleUrl      String   @map("bundle_url") @db.VarChar(255)
+  checksumSha256 String?  @map("checksum_sha256") @db.VarChar(64)
+  changelog      String?  @db.Text
+  isMandatory    Boolean  @default(false) @map("is_mandatory")
+  isActive       Boolean  @default(true) @map("is_active")
+  uploadedBy     Int?     @map("uploaded_by")
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamp(0)
+
+  uploader User? @relation(fields: [uploadedBy], references: [id], onDelete: SetNull)
+
+  @@map("mobile_ota_releases")
+}
+
+// ==========================================================
+// 2. CORE SPJ ORDERS (WITH GEMINI VISION OCR AUDIT FIELDS)
+// ==========================================================
+
+model SpjOrder {
+  id                Int      @id @default(autoincrement())
+  spjNumber         Int      @unique @map("spj_number")
+  spjCode           String   @unique @map("spj_code") @db.VarChar(50)
+  spjDate           DateTime @map("spj_date") @db.Date
+  customerName      String   @map("customer_name") @db.VarChar(150)
+  destination       String   @db.VarChar(255)
+  vehicleId         Int      @map("vehicle_id")
+  driverId          Int      @map("driver_id")
+  assistantDriverId Int?     @map("assistant_driver_id")
+
+  // Departure Data & AI OCR Audit
+  kmInitial              Int      @map("km_initial")
+  kmDepart               Int      @map("km_depart")
+  departAiDetectedKm     Int?     @map("depart_ai_detected_km")
+  departAiConfidence     Decimal? @map("depart_ai_confidence") @db.Decimal(4, 2)
+  departIsManualOverride Boolean  @default(false) @map("depart_is_manual_override")
+  departOdometerPhotoUrl String?  @map("depart_odometer_photo_url") @db.VarChar(255)
+
+  fuelStockInitial  Decimal  @default(0.0000) @map("fuel_stock_initial") @db.Decimal(10, 4)
+  fuelPriceInitial  Decimal  @default(0.00) @map("fuel_price_initial") @db.Decimal(12, 2)
+  fuelStockDepart   Decimal  @default(0.0000) @map("fuel_stock_depart") @db.Decimal(10, 4)
+  fuelAvgPrice      Decimal  @default(0.00) @map("fuel_avg_price") @db.Decimal(12, 2)
+  fuelTotalRpDepart Decimal  @default(0.00) @map("fuel_total_rp_depart") @db.Decimal(15, 2)
+  departDate        DateTime @map("depart_date") @db.Date
+  departTime        DateTime @map("depart_time") @db.Time(0)
+  estDistanceKm     Int      @default(0) @map("est_distance_km")
+  estDays           Int      @default(1) @map("est_days")
+  cashAdvanceRp     Decimal  @default(0.00) @map("cash_advance_rp") @db.Decimal(15, 2)
+
+  // Arrival, Actuals & AI OCR Audit
+  arrivalDate             DateTime? @map("arrival_date") @db.Date
+  arrivalTime             DateTime? @map("arrival_time") @db.Time(0)
+  actualDays              Int       @default(0) @map("actual_days")
+  kmArrival               Int?      @map("km_arrival")
+  arrivalAiDetectedKm     Int?      @map("arrival_ai_detected_km")
+  arrivalAiConfidence     Decimal?  @map("arrival_ai_confidence") @db.Decimal(4, 2)
+  arrivalIsManualOverride Boolean   @default(false) @map("arrival_is_manual_override")
+  arrivalOdometerPhotoUrl String?   @map("arrival_odometer_photo_url") @db.VarChar(255)
+
+  actualDistanceKm   Int      @default(0) @map("actual_distance_km")
+  fuelStockRemaining Decimal? @map("fuel_stock_remaining") @db.Decimal(10, 4)
+  fuelUsedLiter      Decimal  @default(0.0000) @map("fuel_used_liter") @db.Decimal(10, 4)
+  kmPerLiter         Decimal  @default(0.0000) @map("km_per_liter") @db.Decimal(8, 4)
+
+  // Aggregated Cost & Settlement (Form Dinas)
+  totalFuelRp         Decimal   @default(0.00) @map("total_fuel_rp") @db.Decimal(15, 2)
+  totalAllowanceRp    Decimal   @default(0.00) @map("total_allowance_rp") @db.Decimal(15, 2)
+  totalOtherExpenseRp Decimal   @default(0.00) @map("total_other_expense_rp") @db.Decimal(15, 2)
+  totalServiceRp      Decimal   @default(0.00) @map("total_service_rp") @db.Decimal(15, 2)
+  balanceDifferenceRp Decimal   @default(0.00) @map("balance_difference_rp") @db.Decimal(15, 2)
+  settlementDate      DateTime? @map("settlement_date") @db.Date
+
+  status     SpjStatus @default(DRAFT)
+  notes      String?   @db.Text
+  createdBy  Int       @map("created_by")
+  verifiedBy Int?      @map("verified_by")
+  approvedBy Int?      @map("approved_by")
+  createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamp(0)
+  updatedAt  DateTime  @updatedAt @map("updated_at") @db.Timestamp(0)
+
+  vehicle         Vehicle @relation(fields: [vehicleId], references: [id])
+  driver          Driver  @relation("PrimaryDriver", fields: [driverId], references: [id])
+  assistantDriver Driver? @relation("AssistantDriver", fields: [assistantDriverId], references: [id])
+  creator         User    @relation("SpjCreatedBy", fields: [createdBy], references: [id])
+  verifier        User?   @relation("SpjVerifiedBy", fields: [verifiedBy], references: [id])
+  approver        User?   @relation("SpjApprovedBy", fields: [approvedBy], references: [id])
+
+  fuelLogs        FuelLog[]
+  allowanceLogs   AllowanceLog[]
+  tripExpenses    TripExpense[]
+  vehicleServices VehicleService[]
+  gpsTracks       GpsTrack[]
+
+  @@index([spjDate], map: "idx_spj_date")
+  @@index([status], map: "idx_spj_status")
+  @@index([vehicleId], map: "idx_spj_vehicle")
+  @@map("spj_orders")
+}
+
+// ==========================================================
+// 3. FUEL LOGS (ISI BBM)
+// ==========================================================
+
+model FuelLog {
+  id              Int          @id @default(autoincrement())
+  spjId           Int          @map("spj_id")
+  vehicleId       Int          @map("vehicle_id")
+  driverId        Int          @map("driver_id")
+  refillDate      DateTime     @map("refill_date") @db.Date
+  fuelType        String       @map("fuel_type") @db.VarChar(50)
+  liters          Decimal      @db.Decimal(10, 4)
+  pricePerLiter   Decimal      @map("price_per_liter") @db.Decimal(12, 2)
+  totalRp         Decimal      @map("total_rp") @db.Decimal(15, 2)
+  category        FuelCategory
+  receiptPhotoUrl String?      @map("receipt_photo_url") @db.VarChar(255)
+  lat             Decimal?     @db.Decimal(10, 7)
+  lng             Decimal?     @db.Decimal(10, 7)
+  createdBy       Int          @map("created_by")
+  createdAt       DateTime     @default(now()) @map("created_at") @db.Timestamp(0)
+
+  spj     SpjOrder @relation(fields: [spjId], references: [id], onDelete: Cascade)
+  vehicle Vehicle  @relation(fields: [vehicleId], references: [id])
+  driver  Driver   @relation(fields: [driverId], references: [id])
+  creator User     @relation(fields: [createdBy], references: [id])
+
+  @@map("fuel_logs")
+}
+
+// ==========================================================
+// 4. ALLOWANCE LOGS (UANG DINAS)
+// ==========================================================
+
+model AllowanceLog {
+  id                  Int            @id @default(autoincrement())
+  spjId               Int            @map("spj_id")
+  driverId            Int            @map("driver_id")
+  roleType            DriverPosition @map("role_type")
+  daysData            Int            @default(1) @map("days_data")
+  daysActual          Int            @default(1) @map("days_actual")
+  mealAllowancePerDay Decimal        @default(75000.00) @map("meal_allowance_per_day") @db.Decimal(12, 2)
+  totalMealRp         Decimal        @map("total_meal_rp") @db.Decimal(15, 2)
+  pocketMoneyPerDay   Decimal        @default(50000.00) @map("pocket_money_per_day") @db.Decimal(12, 2)
+  totalPocketMoneyRp  Decimal        @map("total_pocket_money_rp") @db.Decimal(15, 2)
+  totalAllowanceRp    Decimal        @map("total_allowance_rp") @db.Decimal(15, 2)
+  createdAt           DateTime       @default(now()) @map("created_at") @db.Timestamp(0)
+
+  spj    SpjOrder @relation(fields: [spjId], references: [id], onDelete: Cascade)
+  driver Driver   @relation(fields: [driverId], references: [id])
+
+  @@map("allowance_logs")
+}
+
+// ==========================================================
+// 5. TRIP EXPENSES & FORM DINAS ITEMS
+// ==========================================================
+
+model TripExpense {
+  id              Int          @id @default(autoincrement())
+  spjId           Int          @map("spj_id")
+  expenseDate     DateTime     @map("expense_date") @db.Date
+  expenseGroup    ExpenseGroup @default(LAIN_LAIN) @map("expense_group")
+  description     String       @db.VarChar(255)
+  receiptNumber   String?      @map("receipt_number") @db.VarChar(100)
+  amountRp        Decimal      @map("amount_rp") @db.Decimal(15, 2)
+  receiptPhotoUrl String?      @map("receipt_photo_url") @db.VarChar(255)
+  lat             Decimal?     @db.Decimal(10, 7)
+  lng             Decimal?     @db.Decimal(10, 7)
+  createdBy       Int          @map("created_by")
+  createdAt       DateTime     @default(now()) @map("created_at") @db.Timestamp(0)
+
+  spj     SpjOrder @relation(fields: [spjId], references: [id], onDelete: Cascade)
+  creator User     @relation(fields: [createdBy], references: [id])
+
+  @@map("trip_expenses")
+}
+
+// ==========================================================
+// 6. VEHICLE SERVICES (RIWAYAT SERVICE)
+// ==========================================================
+
+model VehicleService {
+  id              Int      @id @default(autoincrement())
+  spjId           Int?     @map("spj_id")
+  vehicleId       Int      @map("vehicle_id")
+  driverId        Int?     @map("driver_id")
+  serviceDate     DateTime @map("service_date") @db.Date
+  odometerKm      Int?     @map("odometer_km")
+  description     String   @db.Text
+  workshopName    String?  @map("workshop_name") @db.VarChar(150)
+  invoiceNumber   String?  @map("invoice_number") @db.VarChar(100)
+  amountRp        Decimal  @map("amount_rp") @db.Decimal(15, 2)
+  invoicePhotoUrl String?  @map("invoice_photo_url") @db.VarChar(255)
+  createdBy       Int      @map("created_by")
+  createdAt       DateTime @default(now()) @map("created_at") @db.Timestamp(0)
+
+  spj     SpjOrder? @relation(fields: [spjId], references: [id], onDelete: SetNull)
+  vehicle Vehicle   @relation(fields: [vehicleId], references: [id])
+  driver  Driver?   @relation(fields: [driverId], references: [id])
+  creator User      @relation(fields: [createdBy], references: [id])
+
+  @@map("vehicle_services")
+}
+
+// ==========================================================
+// 7. PWA GPS TELEMETRY LOGS
+// ==========================================================
+
+model GpsTrack {
+  id             BigInt       @id @default(autoincrement())
+  spjId          Int          @map("spj_id")
+  vehicleId      Int          @map("vehicle_id")
+  driverId       Int          @map("driver_id")
+  latitude       Decimal      @db.Decimal(10, 7)
+  longitude      Decimal      @db.Decimal(10, 7)
+  speedKmh       Decimal      @default(0.00) @map("speed_kmh") @db.Decimal(6, 2)
+  accuracyMeters Decimal?     @map("accuracy_meters") @db.Decimal(6, 2)
+  eventType      GpsEventType @default(INTERVAL) @map("event_type")
+  recordedAt     DateTime     @map("recorded_at") @db.DateTime(0)
+  syncedAt       DateTime     @default(now()) @map("synced_at") @db.Timestamp(0)
+
+  spj     SpjOrder @relation(fields: [spjId], references: [id], onDelete: Cascade)
+  vehicle Vehicle  @relation(fields: [vehicleId], references: [id])
+  driver  Driver   @relation(fields: [driverId], references: [id])
+
+  @@index([spjId, recordedAt], map: "idx_gps_spj_time")
+  @@index([vehicleId, recordedAt], map: "idx_gps_vehicle_time")
+  @@map("gps_tracks")
+}
