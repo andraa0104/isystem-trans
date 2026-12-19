@@ -45,7 +45,7 @@ async function main() {
   }
   console.log('✅ Roles seeded (5 roles)');
 
-  // 2. Menus (11 Core Routes + OTA Release Manager)
+  // 2. Menus (12 Core Routes + Request Jasa)
   const menusData = [
     { code: 'dashboard', name: 'Dashboard', route: '/dashboard', icon: 'LayoutDashboard', sortOrder: 1, isMobileVisible: true },
     { code: 'spj_list', name: 'Daftar SPJ', route: '/spj', icon: 'FileText', sortOrder: 2, isMobileVisible: true },
@@ -59,6 +59,7 @@ async function main() {
     { code: 'user_management', name: 'Manajemen User', route: '/settings/users', icon: 'ShieldCheck', sortOrder: 10, isMobileVisible: false },
     { code: 'ai_settings', name: 'Pengaturan AI Vision', route: '/settings/ai', icon: 'Sparkles', sortOrder: 11, isMobileVisible: false },
     { code: 'ota_releases', name: 'Mobile OTA Updates', route: '/settings/ota', icon: 'Smartphone', sortOrder: 12, isMobileVisible: false },
+    { code: 'service_requests', name: 'Request Jasa', route: '/service-requests', icon: 'FileSpreadsheet', sortOrder: 13, isMobileVisible: false },
   ];
 
   for (const menu of menusData) {
@@ -74,7 +75,7 @@ async function main() {
       create: menu,
     });
   }
-  console.log('✅ Menus seeded (12 routes)');
+  console.log('✅ Menus seeded (13 routes)');
 
   // 3. Default Super Admin Account
   const superAdminRole = await prisma.role.findUniqueOrThrow({

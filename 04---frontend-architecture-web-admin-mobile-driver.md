@@ -48,8 +48,9 @@ isystem-trans/
    * Animated KPI Bento Grid (`Active Trips`, `Monthly Fuel Spend`, `Fleet Ready`, `Pending Settlement`).
    * Interactive **Leaflet** map connected to `GET /api/v1/tracking/stream` (SSE) updating truck markers (`DA 8700 JE`, `DA 8701 JE`, etc.) in real time.
 3. **SPJ Management (`/spj` & `/spj/[id]`):**
+   * Full 7-stage round-trip lifecycle: `DRAFT` → `ON_TRIP` → `ARRIVED` (Tujuan) → `RETURNING_TO_HO` (Kembali ke HO) → `RETURNED_TO_HO` (Tiba di HO) → `VERIFIED_ACCOUNTING` → `CLOSED`.
    * Auto-fills `km_initial` and `fuel_stock_initial` from `/api/v1/vehicles/:id/next-spj-defaults`.
-   * Live Svelte 5 `$derived` preview for weighted average fuel cost (`fuel_avg_price`).
+   * Live Svelte 5 `$derived` preview for weighted average fuel cost (`fuel_avg_price`) and round-trip distance/fuel efficiency.
    * Tabs for Fuel (`HOME`/`GO`), Crew Allowance, Road Expenses, GPS Route Playback, OCR Audit Badges, and A4 `@media print` SPJ sheet.
 4. **Form Dinas Settlement (`/settlements/[spjId]`):**
    * Mirrors `FORM DINAS.xlsx` 5-column accounting table (`Transportasi`, `Hotel`, `Makan`, `Lain-lain`, `Uang Saku`) + `Sisa Lebih / Kurang` + **Zoomable Receipt Lightbox (`ReceiptZoomModal.svelte`)** (`1x / 2x / 3x` zoom & pan) + **"Verifikasi & Tutup SPJ"** (`canApprove`).

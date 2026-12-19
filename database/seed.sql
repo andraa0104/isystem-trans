@@ -9,7 +9,7 @@ INSERT INTO roles (code, name, description) VALUES
 ('MANAGER', 'Manager', 'Read-only analytics, reports, and final approval.')
 ON DUPLICATE KEY UPDATE name = VALUES(name), description = VALUES(description);
 
--- 2. Menus (12 Routes)
+-- 2. Menus (13 Routes)
 INSERT INTO menus (code, name, route, icon, sort_order, is_mobile_visible) VALUES
 ('dashboard', 'Dashboard', '/dashboard', 'LayoutDashboard', 1, TRUE),
 ('spj_list', 'Daftar SPJ', '/spj', 'FileText', 2, TRUE),
@@ -22,7 +22,8 @@ INSERT INTO menus (code, name, route, icon, sort_order, is_mobile_visible) VALUE
 ('master_drivers', 'Master Driver & Crew', '/master/drivers', 'Users', 9, FALSE),
 ('user_management', 'Manajemen User', '/settings/users', 'ShieldCheck', 10, FALSE),
 ('ai_settings', 'Pengaturan AI Vision', '/settings/ai', 'Sparkles', 11, FALSE),
-('ota_releases', 'Mobile OTA Updates', '/settings/ota', 'Smartphone', 12, FALSE)
+('ota_releases', 'Mobile OTA Updates', '/settings/ota', 'Smartphone', 12, FALSE),
+('service_requests', 'Request Jasa', '/service-requests', 'FileSpreadsheet', 13, FALSE)
 ON DUPLICATE KEY UPDATE name = VALUES(name), route = VALUES(route), icon = VALUES(icon), sort_order = VALUES(sort_order), is_mobile_visible = VALUES(is_mobile_visible);
 
 -- 3. Default Super Admin (username: admin, password: 123)

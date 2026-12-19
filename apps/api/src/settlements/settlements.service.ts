@@ -236,8 +236,13 @@ export class SettlementsService {
           ? Number(spj.kmArrival)
           : null;
 
+    const kmReturnArrival =
+      spj.kmReturnArrival !== null && spj.kmReturnArrival !== undefined
+        ? Number(spj.kmReturnArrival)
+        : null;
+    const finalKm = kmReturnArrival ?? kmArrival;
     const actualDistanceKm =
-      kmArrival !== null ? Math.max(0, kmArrival - kmDepart) : Number(spj.actualDistanceKm ?? 0);
+      finalKm !== null ? Math.max(0, finalKm - kmDepart) : Number(spj.actualDistanceKm ?? 0);
 
     const fuelStockRemaining =
       overrides?.fuelStockRemaining !== undefined
@@ -418,6 +423,9 @@ export class SettlementsService {
       kmInitial: spj.kmInitial,
       kmDepart: spj.kmDepart,
       kmArrival: spj.kmArrival,
+      kmReturnDepart: spj.kmReturnDepart ?? null,
+      kmReturnArrival: spj.kmReturnArrival ?? null,
+      returnArrivalOdometerPhotoUrl: spj.returnArrivalOdometerPhotoUrl ?? null,
       actualDistanceKm: metrics.actualDistanceKm,
       departAiDetectedKm: spj.departAiDetectedKm,
       departAiConfidence:
@@ -481,7 +489,14 @@ export class SettlementsService {
     const rows = await this.prisma.spjOrder.findMany({
       where: {
         status: {
-          in: ['ON_TRIP', 'ARRIVED', 'VERIFIED_ACCOUNTING', 'CLOSED'],
+          in: [
+            'ON_TRIP',
+            'ARRIVED',
+            'RETURNING_TO_HO',
+            'RETURNED_TO_HO',
+            'VERIFIED_ACCOUNTING',
+            'CLOSED',
+          ] as any,
         },
       },
       orderBy: [{ spjNumber: 'desc' }],
@@ -632,6 +647,39 @@ export class SettlementsService {
         amountRp: dto.amountRp,
         receiptPhotoUrl: dto.receiptPhotoUrl?.trim() || null,
         createdBy: userId,
+      },
+    });
+
+    await this.syncOtherExpenseAggregate(spjId);
+    return this.findOne(spjId);
+  }
+
+  async updateExpense(
+    spjId: number,
+    expenseId: number,
+    dto: AddSettlementExpenseDto,
+  ) {
+    const spj = await this.prisma.spjOrder.findUnique({ where: { id: spjId } });
+    if (!spj) throw new NotFoundException('Data SPJ tidak ditemukan.');
+    if (spj.status === 'CLOSED') {
+      throw new BadRequestException('SPJ sudah CLOSED dan terkunci.');
+    }
+
+    const expense = await this.prisma.tripExpense.findFirst({
+      where: { id: expenseId, spjId },
+    });
+    if (!expense) {
+      throw new NotFoundException('Item biaya tidak ditemukan pada SPJ ini.');
+    }
+
+    await this.prisma.tripExpense.update({
+      where: { id: expenseId },
+      data: {
+        expenseDate: new Date(dto.expenseDate),
+        expenseGroup: dto.expenseGroup,
+        description: dto.description.trim(),
+        receiptNumber: dto.receiptNumber?.trim() || null,
+        amountRp: dto.amountRp,
       },
     });
 
@@ -807,10 +855,11 @@ export class SettlementsService {
       });
 
       // 5. Update atomik rantai odometer & stok BBM master kendaraan untuk SPJ berikutnya
+      const finalOdometerKm = (spj as any).kmReturnArrival ?? metrics.kmArrival;
       await tx.vehicle.update({
         where: { id: vehicleId },
         data: {
-          currentKm: metrics.kmArrival,
+          currentKm: finalOdometerKm,
           currentFuelStock: metrics.fuelStockRemaining,
           currentFuelAvgPrice: metrics.fuelAvgPrice,
         },

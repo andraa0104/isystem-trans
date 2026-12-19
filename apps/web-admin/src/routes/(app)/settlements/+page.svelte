@@ -22,6 +22,7 @@
     TriangleAlert,
     CheckCircle2,
     Inbox,
+    Pencil,
     Trash2,
     X,
     Save,
@@ -41,7 +42,14 @@
   const API_BASE = import.meta.env.VITE_API_BASE_URL ?? 'http://localhost:3000/api/v1';
 
   type TabKey = 'list' | 'worksheet';
-  type SpjStatus = 'DRAFT' | 'ON_TRIP' | 'ARRIVED' | 'VERIFIED_ACCOUNTING' | 'CLOSED';
+  type SpjStatus =
+    | 'DRAFT'
+    | 'ON_TRIP'
+    | 'ARRIVED'
+    | 'RETURNING_TO_HO'
+    | 'RETURNED_TO_HO'
+    | 'VERIFIED_ACCOUNTING'
+    | 'CLOSED';
   type ExpenseGroup = 'TRANSPORTASI' | 'HOTEL' | 'MAKAN' | 'LAIN_LAIN' | 'UANG_SAKU';
 
   interface FormDinasBuckets {
@@ -107,6 +115,9 @@
     kmInitial: number;
     kmDepart: number;
     kmArrival: number | null;
+    kmReturnDepart?: number | null;
+    kmReturnArrival?: number | null;
+    returnArrivalOdometerPhotoUrl?: string | null;
     actualDistanceKm: number;
     departAiDetectedKm: number | null;
     departAiConfidence: number | null;
@@ -216,8 +227,10 @@
 
   // Modal Tambah Biaya Form Dinas
   let expenseModalOpen = $state(false);
+  let editingExpenseId = $state<number | null>(null);
   let expDate = $state(new Date().toISOString().slice(0, 10));
   let expGroup = $state<ExpenseGroup>('LAIN_LAIN');
+  let expOptionKey = $state<string>('LAIN_LAIN');
   let expDesc = $state('');
   let expReceiptNo = $state('');
   let expAmount = $state<number>(0);
@@ -243,36 +256,94 @@
   let lightboxSubtitle = $state('');
 
   const EXPENSE_GROUPS: Array<{
+    key: string;
     code: ExpenseGroup;
     label: string;
     hint: string;
+    placeholder: string;
   }> = [
     {
+      key: 'TRANSPORTASI',
       code: 'TRANSPORTASI',
       label: 'Transportasi',
-      hint: 'BBM tambahan, tol khusus transportasi, tiket kapal/ferry armada'
+      hint: 'BBM tambahan, ojek, atau tiket transportasi armada',
+      placeholder: 'Contoh: BBM tambahan / tiket transportasi / ojek lokal'
     },
     {
+      key: 'HOTEL',
       code: 'HOTEL',
       label: 'Hotel / Penginapan',
-      hint: 'Biaya penginapan crew selama perjalanan multi-hari'
+      hint: 'Biaya penginapan crew selama perjalanan multi-hari',
+      placeholder: 'Contoh: Menginap di hotel apa dan berapa malam?'
     },
     {
+      key: 'MAKAN',
       code: 'MAKAN',
       label: 'Makan',
-      hint: 'Tambahan konsumsi di luar uang makan harian standar'
+      hint: 'Tambahan konsumsi di luar uang makan harian standar',
+      placeholder: 'Contoh: Makan di warung / rumah makan apa?'
     },
     {
+      key: 'PARKIR',
+      code: 'LAIN_LAIN',
+      label: 'Parkir',
+      hint: 'Biaya parkir armada di lokasi muat, bongkar, atau rest area',
+      placeholder: 'Contoh: Jelaskan biaya parkir apa dan di lokasi mana?'
+    },
+    {
+      key: 'TOL',
+      code: 'LAIN_LAIN',
+      label: 'Biaya Tol',
+      hint: 'Biaya jalan tol / e-Toll selama perjalanan dinas',
+      placeholder: 'Contoh: Dari gerbang tol apa - gerbang tol apa?'
+    },
+    {
+      key: 'PENYEBRANGAN',
+      code: 'LAIN_LAIN',
+      label: 'Biaya Penyebrangan',
+      hint: 'Tiket kapal ferry / penyeberangan armada',
+      placeholder: 'Contoh: Kapal apa, dari mana, dan tujuan ke mana?'
+    },
+    {
+      key: 'BONGKAR_MUAT',
+      code: 'LAIN_LAIN',
+      label: 'Upah Bongkar Muat',
+      hint: 'Biaya tenaga buruh untuk bongkar atau muat barang',
+      placeholder: 'Contoh: Bongkar / muat barang apa saja?'
+    },
+    {
+      key: 'TAMBAL_BAN',
+      code: 'LAIN_LAIN',
+      label: 'Tambal Ban / Isi Angin',
+      hint: 'Biaya tambal ban atau isi angin di perjalanan',
+      placeholder: 'Contoh: Tambal ban / isi angin berapa roda dan di lokasi mana?'
+    },
+    {
+      key: 'GANTI_BAN',
+      code: 'LAIN_LAIN',
+      label: 'Ganti Ban',
+      hint: 'Biaya penggantian ban armada di perjalanan',
+      placeholder: 'Contoh: Ganti ban posisi mana, ukuran/merk apa?'
+    },
+    {
+      key: 'LAIN_LAIN',
       code: 'LAIN_LAIN',
       label: 'Lain-lain',
-      hint: 'e-Toll, parkir, tambal ban, cuci truk, upah bongkar muat'
+      hint: 'Cuci truk, retribusi, atau biaya jalan lainnya',
+      placeholder: 'Contoh: Jelaskan keperluan biaya lain-lain'
     },
     {
+      key: 'UANG_SAKU',
       code: 'UANG_SAKU',
       label: 'Uang Saku',
-      hint: 'Penyesuaian / tambahan uang saku perjalanan dinas'
+      hint: 'Penyesuaian / tambahan uang saku perjalanan dinas',
+      placeholder: 'Contoh: Tambahan / penyesuaian uang saku driver'
     }
   ];
+
+  const activeExpenseOption = $derived(
+    EXPENSE_GROUPS.find((g) => g.key === expOptionKey) ?? EXPENSE_GROUPS[0]
+  );
 
   function openLightbox(url: string | null, title: string, subtitle = '') {
     if (!url) return;
@@ -295,6 +366,14 @@
       minimumFractionDigits: 0,
       maximumFractionDigits: maxDecimals
     }).format(Number.isFinite(val) ? val : 0);
+  }
+
+  function handleExpAmountInput(e: Event) {
+    const input = e.currentTarget as HTMLInputElement;
+    const digits = input.value.replace(/\D/g, '');
+    const numeric = digits ? parseInt(digits, 10) : 0;
+    expAmount = numeric;
+    input.value = numeric > 0 ? new Intl.NumberFormat('id-ID').format(numeric) : '';
   }
 
   function formatDate(d: string | null | undefined) {
@@ -320,9 +399,21 @@
           cls: 'bg-brand-50 text-brand-700 border-brand-200 dark:bg-brand-500/15 dark:text-brand-300 dark:border-brand-500/30',
           dot: 'animate-pulse bg-brand-500'
         };
+      case 'RETURNED_TO_HO':
+        return {
+          label: 'Tiba HO — Siap Settlement',
+          cls: 'bg-teal-50 text-teal-700 border-teal-200 dark:bg-teal-500/15 dark:text-teal-300 dark:border-teal-500/30',
+          dot: 'animate-pulse bg-teal-500'
+        };
+      case 'RETURNING_TO_HO':
+        return {
+          label: 'Kembali ke Head Office',
+          cls: 'bg-indigo-50 text-indigo-700 border-indigo-200 dark:bg-indigo-500/15 dark:text-indigo-300 dark:border-indigo-500/30',
+          dot: 'animate-pulse bg-indigo-500'
+        };
       case 'ARRIVED':
         return {
-          label: 'Tiba — Siap Settlement',
+          label: 'Tiba di Tujuan',
           cls: 'bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-500/15 dark:text-amber-300 dark:border-amber-500/30',
           dot: 'animate-pulse bg-amber-500'
         };
@@ -464,12 +555,32 @@
 
   function openAddExpenseModal() {
     if (!activeDetail) return;
+    editingExpenseId = null;
     expDate = new Date().toISOString().slice(0, 10);
     expGroup = 'LAIN_LAIN';
+    expOptionKey = 'LAIN_LAIN';
     expDesc = '';
     expReceiptNo = '';
     expAmount = 0;
     expPhotoUrl = '';
+    expFormError = '';
+    expenseModalOpen = true;
+  }
+
+  function openEditExpenseModal(item: LedgerItem) {
+    if (!activeDetail) return;
+    editingExpenseId = item.sourceId;
+    expDate = item.date ? String(item.date).slice(0, 10) : new Date().toISOString().slice(0, 10);
+    if (item.transportasiRp > 0) expGroup = 'TRANSPORTASI';
+    else if (item.hotelRp > 0) expGroup = 'HOTEL';
+    else if (item.makanRp > 0) expGroup = 'MAKAN';
+    else if (item.uangSakuRp > 0) expGroup = 'UANG_SAKU';
+    else expGroup = 'LAIN_LAIN';
+    expOptionKey = expGroup;
+    expDesc = item.description;
+    expReceiptNo = item.receiptNumber ?? '';
+    expAmount = item.rowTotalRp;
+    expPhotoUrl = item.receiptPhotoUrl ?? '';
     expFormError = '';
     expenseModalOpen = true;
   }
@@ -490,8 +601,13 @@
 
     savingExpense = true;
     try {
-      const res = await fetch(`${API_BASE}/settlements/${activeDetail.id}/expenses`, {
-        method: 'POST',
+      const isEdit = editingExpenseId !== null;
+      const url = isEdit
+        ? `${API_BASE}/settlements/${activeDetail.id}/expenses/${editingExpenseId}`
+        : `${API_BASE}/settlements/${activeDetail.id}/expenses`;
+
+      const res = await fetch(url, {
+        method: isEdit ? 'PATCH' : 'POST',
         headers: {
           'Content-Type': 'application/json',
           Authorization: `Bearer ${auth.token}`
@@ -509,14 +625,19 @@
       if (!res.ok) {
         const body = await res.json().catch(() => ({}));
         const msg = Array.isArray(body.message) ? body.message[0] : body.message;
-        throw new Error(msg ?? 'Gagal menambahkan item biaya.');
+        throw new Error(msg ?? (isEdit ? 'Gagal memperbarui item biaya.' : 'Gagal menambahkan item biaya.'));
       }
 
       const updated: SettlementDetail = await res.json();
       activeDetail = updated;
       expenseModalOpen = false;
+      editingExpenseId = null;
       await refreshSummaryListQuietly();
-      showToast('Item biaya Form Dinas berhasil ditambahkan.');
+      showToast(
+        isEdit
+          ? 'Item biaya Form Dinas berhasil diperbarui.'
+          : 'Item biaya Form Dinas berhasil ditambahkan.'
+      );
     } catch (err) {
       expFormError = err instanceof Error ? err.message : 'Gagal menyimpan biaya.';
     } finally {
@@ -1156,20 +1277,184 @@
         {@const diff = b.balanceDifferenceRp}
         {@const isClosed = activeDetail.status === 'CLOSED'}
 
-        <!-- PRINT-ONLY OFFICIAL HEADER (A4 FORM DINAS PT. SEMESTA JAYA TRANSPORT) -->
-        <div class="hidden border-b-2 border-black pb-4 text-black print:block">
-          <div class="flex items-start justify-between">
-            <div>
-              <h1 class="text-lg font-extrabold uppercase">PT. SEMESTA JAYA TRANSPORT (SJT)</h1>
-              <p class="text-xs">Samarinda, Kalimantan Timur — Formulir Pertanggungjawaban Perjalanan Dinas (FORM DINAS)</p>
+        <!-- PRINT-ONLY COMPACT 1-PAGE A4 FORM DINAS -->
+        <div class="hidden text-black print:block">
+          <!-- Header: Nama PT & Alamat PT -->
+          <div class="border-b-2 border-black pb-2">
+            <h1 class="text-base font-extrabold tracking-wide uppercase">
+              PT. SEMESTA JAYA TRANSPORT
+            </h1>
+            <p class="text-[11px]">Samarinda, Kalimantan Timur</p>
+          </div>
+
+          <!-- Judul Formulir -->
+          <div class="my-3 text-center">
+            <h2 class="text-sm font-extrabold tracking-wide uppercase underline">
+              FORMULIR PERTANGGUNGJAWABAN DINAS (FORM DINAS)
+            </h2>
+          </div>
+
+          <!-- Info SPJ, Armada, Odometer & BBM (Kompak 2 Kolom) -->
+          <div class="mb-3 grid grid-cols-2 gap-x-6 gap-y-1 border border-slate-400 p-2.5 text-[10.5px] leading-tight">
+            <div class="space-y-0.5">
+              <div class="flex justify-between gap-2">
+                <span class="font-semibold">Nomor SPJ</span>
+                <span class="font-mono font-bold">{activeDetail.spjCode}</span>
+              </div>
+              <div class="flex justify-between gap-2">
+                <span class="font-semibold">Tanggal SPJ</span>
+                <span>{formatDate(activeDetail.spjDate)}</span>
+              </div>
+              <div class="flex justify-between gap-2">
+                <span class="font-semibold">Customer / Tujuan</span>
+                <span class="text-right">{activeDetail.customerName} — {activeDetail.destination}</span>
+              </div>
+              <div class="flex justify-between gap-2">
+                <span class="font-semibold">Armada / Crew</span>
+                <span class="text-right">
+                  {activeDetail.vehicle.plateNumber} ({activeDetail.driver.name}{activeDetail.assistantDriver ? ` & ${activeDetail.assistantDriver.name}` : ''})
+                </span>
+              </div>
             </div>
-            <div class="text-right font-mono text-xs">
-              <p class="font-bold">{activeDetail.spjCode}</p>
-              <p>Tgl SPJ: {formatDate(activeDetail.spjDate)}</p>
+
+            <div class="space-y-0.5">
+              <div class="flex justify-between gap-2">
+                <span class="font-semibold">KM Berangkat / Tiba Tujuan</span>
+                <span class="tabular-nums">
+                  {formatNumber(activeDetail.kmDepart)} / {activeDetail.kmArrival !== null ? formatNumber(activeDetail.kmArrival) : '—'} km
+                </span>
+              </div>
+              <div class="flex justify-between gap-2">
+                <span class="font-semibold">KM Ke Head Office</span>
+                <span class="tabular-nums">
+                  {activeDetail.kmReturnArrival !== null && activeDetail.kmReturnArrival !== undefined
+                    ? `${formatNumber(activeDetail.kmReturnArrival)} km`
+                    : '—'}
+                </span>
+              </div>
+              <div class="flex justify-between gap-2">
+                <span class="font-semibold">Jarak Tempuh PP / Lama Dinas</span>
+                <span class="font-bold tabular-nums">
+                  {formatNumber(activeDetail.actualDistanceKm)} km ({activeDetail.actualDays} hari)
+                </span>
+              </div>
+              <div class="flex justify-between gap-2">
+                <span class="font-semibold">BBM (Berangkat / Sisa / Rasio)</span>
+                <span class="tabular-nums">
+                  {formatNumber(activeDetail.fuelStockDepart, 1)} L / {activeDetail.fuelStockRemaining !== null ? `${formatNumber(activeDetail.fuelStockRemaining, 1)} L` : '—'} / {formatNumber(activeDetail.kmPerLiter, 2)} km/L
+                </span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Tabel Rincian 5 Kolom Form Dinas (Semua Item Masuk, Kompak 1 Halaman) -->
+          <table class="w-full border-collapse border border-black text-[10px]">
+            <thead>
+              <tr class="bg-slate-100">
+                <th class="border border-black px-1.5 py-1 text-center w-6">No</th>
+                <th class="border border-black px-1.5 py-1 text-left w-18">Tanggal</th>
+                <th class="border border-black px-1.5 py-1 text-left">Uraian Pengeluaran</th>
+                <th class="border border-black px-1.5 py-1 text-right">Transportasi</th>
+                <th class="border border-black px-1.5 py-1 text-right">Hotel</th>
+                <th class="border border-black px-1.5 py-1 text-right">Makan</th>
+                <th class="border border-black px-1.5 py-1 text-right">Lain-lain</th>
+                <th class="border border-black px-1.5 py-1 text-right">Uang Saku</th>
+                <th class="border border-black px-1.5 py-1 text-right">Jumlah</th>
+              </tr>
+            </thead>
+            <tbody>
+              {#if activeDetail.ledgerItems.length === 0}
+                <tr>
+                  <td colspan="9" class="border border-black px-2 py-3 text-center">
+                    Belum ada item pengeluaran tercatat.
+                  </td>
+                </tr>
+              {:else}
+                {#each activeDetail.ledgerItems as item, idx (item.uid)}
+                  <tr>
+                    <td class="border border-black px-1.5 py-1 text-center">{idx + 1}</td>
+                    <td class="border border-black px-1.5 py-1 whitespace-nowrap">{formatDate(item.date)}</td>
+                    <td class="border border-black px-1.5 py-1">
+                      {item.description}{#if item.receiptNumber} <span class="font-mono">({item.receiptNumber})</span>{/if}
+                    </td>
+                    <td class="border border-black px-1.5 py-1 text-right tabular-nums whitespace-nowrap">
+                      {item.transportasiRp > 0 ? formatRupiah(item.transportasiRp) : '—'}
+                    </td>
+                    <td class="border border-black px-1.5 py-1 text-right tabular-nums whitespace-nowrap">
+                      {item.hotelRp > 0 ? formatRupiah(item.hotelRp) : '—'}
+                    </td>
+                    <td class="border border-black px-1.5 py-1 text-right tabular-nums whitespace-nowrap">
+                      {item.makanRp > 0 ? formatRupiah(item.makanRp) : '—'}
+                    </td>
+                    <td class="border border-black px-1.5 py-1 text-right tabular-nums whitespace-nowrap">
+                      {item.lainLainRp > 0 ? formatRupiah(item.lainLainRp) : '—'}
+                    </td>
+                    <td class="border border-black px-1.5 py-1 text-right tabular-nums whitespace-nowrap">
+                      {item.uangSakuRp > 0 ? formatRupiah(item.uangSakuRp) : '—'}
+                    </td>
+                    <td class="border border-black px-1.5 py-1 text-right font-semibold tabular-nums whitespace-nowrap">
+                      {formatRupiah(item.rowTotalRp)}
+                    </td>
+                  </tr>
+                {/each}
+              {/if}
+            </tbody>
+            <tfoot>
+              <tr class="bg-slate-100 font-bold">
+                <td colspan="3" class="border border-black px-1.5 py-1 text-right">TOTAL BIAYA</td>
+                <td class="border border-black px-1.5 py-1 text-right tabular-nums whitespace-nowrap">{formatRupiah(activeDetail.buckets.transportasiRp)}</td>
+                <td class="border border-black px-1.5 py-1 text-right tabular-nums whitespace-nowrap">{formatRupiah(activeDetail.buckets.hotelRp)}</td>
+                <td class="border border-black px-1.5 py-1 text-right tabular-nums whitespace-nowrap">{formatRupiah(activeDetail.buckets.makanRp)}</td>
+                <td class="border border-black px-1.5 py-1 text-right tabular-nums whitespace-nowrap">{formatRupiah(activeDetail.buckets.lainLainRp)}</td>
+                <td class="border border-black px-1.5 py-1 text-right tabular-nums whitespace-nowrap">{formatRupiah(activeDetail.buckets.uangSakuRp)}</td>
+                <td class="border border-black px-1.5 py-1 text-right tabular-nums whitespace-nowrap">{formatRupiah(activeDetail.buckets.totalExpensesRp)}</td>
+              </tr>
+              <tr>
+                <td colspan="8" class="border border-black px-1.5 py-1 text-right font-semibold">UANG MUKA JALAN</td>
+                <td class="border border-black px-1.5 py-1 text-right font-bold tabular-nums whitespace-nowrap">{formatRupiah(activeDetail.buckets.cashAdvanceRp)}</td>
+              </tr>
+              <tr class="bg-slate-100 font-bold">
+                <td colspan="8" class="border border-black px-1.5 py-1 text-right">
+                  {activeDetail.buckets.balanceDifferenceRp >= 0
+                    ? 'SISA LEBIH UANG MUKA (KEMBALI KE KAS)'
+                    : 'SISA KURANG UANG MUKA (REIMBURSE KE DRIVER)'}
+                </td>
+                <td class="border border-black px-1.5 py-1 text-right tabular-nums whitespace-nowrap">
+                  {formatRupiah(activeDetail.buckets.balanceDifferenceRp)}
+                </td>
+              </tr>
+            </tfoot>
+          </table>
+
+          {#if activeDetail.notes}
+            <p class="mt-2 text-[10px]"><span class="font-semibold">Catatan:</span> {activeDetail.notes}</p>
+          {/if}
+
+          <!-- Blok Tanda Tangan Kompak (1 Halaman) -->
+          <div class="mt-6 grid grid-cols-3 gap-6 text-center text-[10.5px]">
+            <div>
+              <p>Dibuat / Diserahkan Oleh,</p>
+              <div class="h-12"></div>
+              <p class="font-bold underline">{activeDetail.driver.name}</p>
+              <p>Driver ({activeDetail.driver.nik})</p>
+            </div>
+            <div>
+              <p>Diverifikasi Oleh,</p>
+              <div class="h-12"></div>
+              <p class="font-bold underline">{activeDetail.verifier?.name ?? '........................'}</p>
+              <p>Accounting</p>
+            </div>
+            <div>
+              <p>Disetujui Oleh,</p>
+              <div class="h-12"></div>
+              <p class="font-bold underline">{activeDetail.approver?.name ?? '........................'}</p>
+              <p>Manager Operasional</p>
             </div>
           </div>
         </div>
 
+        <!-- ON-SCREEN WORKSHEET (HIDDEN SAAT CETAK AGAR PRINT 1 HALAMAN BERSIH) -->
+        <div class="no-print space-y-5">
         <!-- 1. SPJ & Operational Trip Metadata + Odometer OCR Audit -->
         <div class="grid gap-4 lg:grid-cols-3">
           <!-- Identitas Perjalanan & Armada -->
@@ -1243,7 +1528,7 @@
               </div>
 
               <div class="flex items-center justify-between">
-                <span class="text-slate-500">KM Tiba</span>
+                <span class="text-slate-500">KM Tiba Tujuan</span>
                 <div class="flex items-center gap-2">
                   <span class="font-bold tabular-nums text-slate-900 dark:text-white">
                     {activeDetail.kmArrival !== null ? `${formatNumber(activeDetail.kmArrival)} km` : 'Belum diisi'}
@@ -1254,10 +1539,35 @@
                       onclick={() =>
                         openLightbox(
                           activeDetail!.arrivalOdometerPhotoUrl,
-                          `Foto Odometer Tiba — ${activeDetail!.spjCode}`,
+                          `Foto Odometer Tiba Tujuan — ${activeDetail!.spjCode}`,
                           `KM tiba: ${activeDetail!.kmArrival ?? '-'} km`
                         )}
                       class="no-print inline-flex items-center gap-1 rounded-lg bg-brand-50 px-2 py-0.5 text-[10px] font-bold text-brand-600 hover:bg-brand-100 dark:bg-brand-500/15 dark:text-brand-300"
+                    >
+                      <Camera class="size-3" /> Zoom
+                    </button>
+                  {/if}
+                </div>
+              </div>
+
+              <div class="flex items-center justify-between">
+                <span class="text-slate-500">KM Ke Head Office</span>
+                <div class="flex items-center gap-2">
+                  <span class="font-bold tabular-nums text-teal-700 dark:text-teal-300">
+                    {activeDetail.kmReturnArrival !== null && activeDetail.kmReturnArrival !== undefined
+                      ? `${formatNumber(activeDetail.kmReturnArrival)} km`
+                      : 'Belum tiba HO'}
+                  </span>
+                  {#if activeDetail.returnArrivalOdometerPhotoUrl}
+                    <button
+                      type="button"
+                      onclick={() =>
+                        openLightbox(
+                          activeDetail!.returnArrivalOdometerPhotoUrl ?? null,
+                          `Foto Odometer Tiba Head Office — ${activeDetail!.spjCode}`,
+                          `KM tiba HO: ${activeDetail!.kmReturnArrival ?? '-'} km`
+                        )}
+                      class="no-print inline-flex items-center gap-1 rounded-lg bg-teal-50 px-2 py-0.5 text-[10px] font-bold text-teal-700 hover:bg-teal-100 dark:bg-teal-500/15 dark:text-teal-300"
                     >
                       <Camera class="size-3" /> Zoom
                     </button>
@@ -1481,6 +1791,17 @@
                               class="inline-flex items-center gap-1 rounded-lg border border-brand-200 bg-brand-50 px-2 py-1 text-xs font-semibold text-brand-700 hover:bg-brand-100 dark:border-brand-500/30 dark:bg-brand-500/15 dark:text-brand-300"
                             >
                               <ZoomIn class="size-3.5" /> Zoom
+                            </button>
+                          {/if}
+                          {#if item.sourceType === 'EXPENSE' && item.canDelete && auth.can('form_dinas', 'edit')}
+                            <button
+                              type="button"
+                              title="Edit catatan / item biaya"
+                              aria-label="Edit catatan / item biaya"
+                              onclick={() => openEditExpenseModal(item)}
+                              class="rounded-lg border border-slate-200 p-1.5 text-slate-600 hover:border-brand-300 hover:bg-brand-50 hover:text-brand-600 dark:border-slate-700 dark:text-slate-300 dark:hover:border-brand-500/40 dark:hover:bg-brand-500/15 dark:hover:text-brand-300"
+                            >
+                              <Pencil class="size-3.5" />
                             </button>
                           {/if}
                           {#if item.canDelete && auth.can('form_dinas', 'edit')}
@@ -1733,27 +2054,6 @@
             </div>
           </div>
         {/if}
-
-        <!-- PRINT-ONLY SIGNATURE BLOCK (A4 Official Form Dinas) -->
-        <div class="mt-10 hidden grid-cols-3 gap-8 text-center text-xs text-black print:grid">
-          <div>
-            <p class="font-semibold">Dibuat / Diserahkan Oleh,</p>
-            <div class="h-16"></div>
-            <p class="font-bold underline">{activeDetail.driver.name}</p>
-            <p>Driver ({activeDetail.driver.nik})</p>
-          </div>
-          <div>
-            <p class="font-semibold">Diverifikasi Oleh,</p>
-            <div class="h-16"></div>
-            <p class="font-bold underline">{activeDetail.verifier?.name ?? '........................'}</p>
-            <p>Accounting SJT</p>
-          </div>
-          <div>
-            <p class="font-semibold">Disetujui Oleh,</p>
-            <div class="h-16"></div>
-            <p class="font-bold underline">{activeDetail.approver?.name ?? '........................'}</p>
-            <p>Manager Operasional</p>
-          </div>
         </div>
       {/if}
     </div>
@@ -1776,7 +2076,7 @@
   >
     <div
       transition:scale={{ duration: 200, start: 0.96 }}
-      class="relative grid w-full max-w-5xl overflow-hidden rounded-3xl border border-slate-200/90 bg-white shadow-[0_28px_70px_-15px_rgba(15,23,42,0.45)] lg:grid-cols-[310px_1fr] dark:border-slate-800 dark:bg-slate-900 dark:shadow-[0_28px_80px_-12px_rgba(0,0,0,0.85)]"
+      class="relative grid w-full max-w-6xl overflow-hidden rounded-3xl border border-slate-200/90 bg-white shadow-[0_28px_70px_-15px_rgba(15,23,42,0.45)] lg:grid-cols-[290px_1fr] dark:border-slate-800 dark:bg-slate-900 dark:shadow-[0_28px_80px_-12px_rgba(0,0,0,0.85)]"
     >
       <!-- Left Dark 3D Preview Panel -->
       <div class="relative hidden flex-col justify-between overflow-hidden bg-gradient-to-b from-slate-900 via-slate-950 to-slate-950 p-7 text-white lg:flex">
@@ -1800,7 +2100,7 @@
               {formatRupiah(Number(expAmount) || 0)}
             </p>
             <span class="mt-2 inline-block rounded-lg bg-white/10 px-2.5 py-1 text-[11px] font-semibold text-emerald-300">
-              Kolom: {EXPENSE_GROUPS.find((g) => g.code === expGroup)?.label}
+              Kolom: {activeExpenseOption.label}
             </span>
 
             <div class="mt-4 border-t border-white/10 pt-3.5 text-xs">
@@ -1817,7 +2117,7 @@
         </div>
 
         <div class="relative rounded-2xl border border-white/10 bg-white/[0.03] p-4 text-xs text-slate-300">
-          {EXPENSE_GROUPS.find((g) => g.code === expGroup)?.hint}
+          {activeExpenseOption.hint}
         </div>
       </div>
 
@@ -1826,10 +2126,12 @@
         <div class="flex items-center justify-between border-b border-slate-100 px-7 py-5 sm:px-8 dark:border-slate-800">
           <div>
             <h3 class="text-lg font-bold text-slate-900 sm:text-xl dark:text-white">
-              Tambah Item Biaya Form Dinas
+              {editingExpenseId !== null ? 'Edit Item Biaya Form Dinas' : 'Tambah Item Biaya Form Dinas'}
             </h3>
             <p class="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-              Tambahkan nota/pengeluaran perjalanan ke salah satu dari 5 kolom akuntansi.
+              {editingExpenseId !== null
+                ? 'Perbarui tanggal, kelompok biaya, keterangan, nomor nota, atau nominal.'
+                : 'Tambahkan nota/pengeluaran perjalanan ke salah satu dari 5 kolom akuntansi.'}
             </p>
           </div>
           <button
@@ -1857,11 +2159,14 @@
                 Kolom Form Dinas
               </span>
               <div class="grid grid-cols-2 gap-2 sm:grid-cols-3">
-                {#each EXPENSE_GROUPS as g (g.code)}
-                  {@const selected = expGroup === g.code}
+                {#each EXPENSE_GROUPS as g (g.key)}
+                  {@const selected = expOptionKey === g.key}
                   <button
                     type="button"
-                    onclick={() => (expGroup = g.code)}
+                    onclick={() => {
+                      expOptionKey = g.key;
+                      expGroup = g.code;
+                    }}
                     class="flex items-center justify-between gap-2 rounded-xl border px-3.5 py-2.5 text-left text-xs font-semibold transition
                       {selected
                         ? 'border-emerald-600 bg-emerald-600 text-white shadow-sm'
@@ -1892,34 +2197,37 @@
 
               <div>
                 <label for="e-amount" class="mb-1.5 block text-xs font-semibold tracking-wide text-slate-700 uppercase dark:text-slate-300">
-                  Nominal Biaya (IDR)
+                  Nominal Biaya (Rp)
                 </label>
                 <div class="relative">
-                  <Wallet class="pointer-events-none absolute top-1/2 left-3.5 size-4 -translate-y-1/2 text-slate-400" />
+                  <span class="pointer-events-none absolute top-1/2 left-3.5 -translate-y-1/2 text-xs font-bold text-slate-500 dark:text-slate-400">
+                    Rp
+                  </span>
                   <input
                     id="e-amount"
-                    type="number"
-                    min="0"
-                    step="5000"
-                    bind:value={expAmount}
+                    type="text"
+                    inputmode="numeric"
+                    placeholder="0"
+                    value={expAmount > 0 ? formatNumber(expAmount) : ''}
+                    oninput={handleExpAmountInput}
                     class="w-full rounded-xl border border-slate-200 bg-white py-2.5 pr-3.5 pl-10 text-sm font-semibold tabular-nums text-slate-900 focus:border-brand-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800/80 dark:text-white"
                   />
                 </div>
               </div>
             </div>
 
-            <div class="grid gap-4 sm:grid-cols-2">
+            <div class="space-y-4">
               <div>
                 <label for="e-desc" class="mb-1.5 block text-xs font-semibold tracking-wide text-slate-700 uppercase dark:text-slate-300">
                   Uraian / Keterangan Biaya
                 </label>
-                <input
+                <textarea
                   id="e-desc"
-                  type="text"
+                  rows="3"
                   bind:value={expDesc}
-                  placeholder="Contoh: Tiket Penyeberangan Ferry / Tambal Ban"
-                  class="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm text-slate-900 focus:border-brand-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800/80 dark:text-white"
-                />
+                  placeholder={activeExpenseOption.placeholder}
+                  class="w-full resize-y rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm leading-relaxed text-slate-900 focus:border-brand-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800/80 dark:text-white"
+                ></textarea>
               </div>
 
               <div>

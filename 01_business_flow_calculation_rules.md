@@ -7,29 +7,36 @@
 
 ## 1. End-to-End Operational Lifecycle
 
-The system digitizes SJT's fleet operations from `SPJ TRANSPORT.xlsx` and `FORM DINAS.xlsx` through **5 sequential states** (`spj_orders.status`):
+The system digitizes SJT's fleet operations from `SPJ TRANSPORT.xlsx` and `FORM DINAS.xlsx` through **7 sequential states** (`spj_orders.status`) covering full round-trip operations (Head Office → Destination → Head Office):
 
 1. **`DRAFT` (Penerbitan SPJ):**
    * Admin Ops selects Vehicle (`vehicle_id`), Primary Driver (`driver_id`), optional Assistant Driver (`assistant_driver_id`), Customer, and Destination.
    * System auto-generates `spj_number` (sequential integer) and `spj_code` (format: `SPJ/SJT - [spj_number]`).
    * System fetches the vehicle's current state (`current_km`, `current_fuel_stock`, `current_fuel_avg_price`) to populate `km_initial`, `fuel_stock_initial`, and `fuel_price_initial`.
    * Admin records initial `HOME` fuel refills (if any), `km_depart`, departure timestamp, estimated distance/days, and initial cash advance (`cash_advance_rp` / Uang Muka Jalan).
-2. **`ON_TRIP` (Dalam Perjalanan — Active PWA Tracking & Gemini Vision OCR):**
+2. **`ON_TRIP` (Dalam Perjalanan Menuju Tujuan — Active PWA Tracking & Gemini Vision OCR):**
    * Triggered when Admin releases the SPJ or Driver taps **"Mulai Perjalanan (Berangkat)"** on the mobile PWA.
    * **Odometer OCR Flow:** Driver captures a photo of the dashboard odometer. The compressed image (`1600px` WebP) is sent to the active **Gemini Vision** model (selected by Super Admin). Gemini extracts the numeric odometer reading (`depart_ai_detected_km`) and confidence score. The input field is auto-populated; if the driver edits the number manually, `depart_is_manual_override` is flagged `true` for audit visibility.
    * PWA begins recording GPS telemetry (`gps_tracks`) and queues points + compressed photos offline in IndexedDB during cellular dead zones.
    * Driver logs on-road fuel refills (`category = 'GO'`), e-Toll, ferry crossings, tire repairs, truck wash, and loading/unloading labor with compressed receipt photos.
-3. **`ARRIVED` (Kedatangan Armada):**
-   * Triggered when Driver taps **"Tiba / Selesai Trip"** on PWA (with arrival odometer photo scanned via Gemini Vision) or Admin inputs arrival details.
-   * Records `arrival_date`, `arrival_time`, `km_arrival`, and final fuel tank sounding (`fuel_stock_remaining`).
-   * System computes `actual_days`, `actual_distance_km`, `fuel_used_liter`, and fuel efficiency (`km_per_liter`).
-4. **`VERIFIED_ACCOUNTING` (Pertanggungjawaban / Form Dinas):**
-   * Accounting reviews all `fuel_logs`, `allowance_logs`, `trip_expenses`, and `vehicle_services` linked to the SPJ, using the **Zoomable Receipt Lightbox** to verify compressed receipts and odometer photos.
+3. **`ARRIVED` (Tiba di Tujuan / Lokasi Customer):**
+   * Triggered when Driver taps **"Tiba di Tujuan"** on PWA (with destination odometer photo scanned via Gemini Vision) or Admin inputs arrival details.
+   * Records `arrival_date`, `arrival_time`, `km_arrival`, and computes outbound distance `outbound_distance_km = km_arrival - km_depart`.
+4. **`RETURNING_TO_HO` (Perjalanan Kembali ke Head Office):**
+   * Triggered when the unit finishes unloading/delivery at the destination and departs back to Head Office (Pool Samarinda).
+   * Records `return_depart_date`, `return_depart_time`, `km_return_depart` (defaults to `km_arrival`), and logs a `RETURN_DEPART` GPS point.
+   * Vehicle remains active on road; Driver continues logging GPS telemetry, return-leg `GO` fuel refills, and road expenses.
+5. **`RETURNED_TO_HO` (Tiba Kembali di Head Office / Pool):**
+   * Triggered when the unit arrives back at Head Office.
+   * Records `return_arrival_date`, `return_arrival_time`, `km_return_arrival` (with optional Gemini Vision OCR odometer photo), and final fuel tank sounding (`fuel_stock_remaining`).
+   * System computes `return_distance_km = km_return_arrival - km_return_depart`, total round-trip `actual_distance_km = km_return_arrival - km_depart`, total `actual_days` (`depart_date` to `return_arrival_date`), `fuel_used_liter`, and fuel efficiency (`km_per_liter`), and auto-calculates Crew Allowances (`Uang Dinas`).
+6. **`VERIFIED_ACCOUNTING` (Pertanggungjawaban / Form Dinas):**
+   * Accounting reviews all `fuel_logs`, `allowance_logs`, `trip_expenses`, and `vehicle_services` linked to the round-trip SPJ, using the **Zoomable Receipt Lightbox** to verify compressed receipts and odometer photos.
    * System groups expenses into the 5 official **Form Dinas** columns (`Transportasi`, `Hotel`, `Makan`, `Lain-lain`, `Uang Saku`) and computes `balance_difference_rp` (Sisa Lebih/Kurang Uang Muka).
-5. **`CLOSED` (Selesai & Kunci Data):**
+7. **`CLOSED` (Selesai & Kunci Data):**
    * Approved by Manager/Accounting (`settlement_date` recorded).
    * SPJ becomes **immutable** (cannot be edited or deleted).
-   * Atomically updates `vehicles.current_km = spj.km_arrival`, `vehicles.current_fuel_stock = spj.fuel_stock_remaining`, and `vehicles.current_fuel_avg_price = spj.fuel_avg_price` for the next trip.
+   * Atomically updates `vehicles.current_km = spj.km_return_arrival` (fallback `spj.km_arrival`), `vehicles.current_fuel_stock = spj.fuel_stock_remaining`, and `vehicles.current_fuel_avg_price = spj.fuel_avg_price` for the next trip.
 
 ---
 
@@ -49,11 +56,16 @@ The system digitizes SJT's fleet operations from `SPJ TRANSPORT.xlsx` and `FORM 
 * **Departure Fuel Value:**
   $$\text{fuel\_total\_rp\_depart} = \text{fuel\_stock\_depart} \times \text{fuel\_avg\_price}$$
 
-### 2.2 Arrival Metrics & Fuel Efficiency
-* **Actual Distance:**
-  $$\text{actual\_distance\_km} = \text{km\_arrival} - \text{km\_depart}$$
-* **Actual Trip Days:**
-  $$\text{actual\_days} = \max\left(1, \text{DATEDIFF}(\text{arrival\_date}, \text{depart\_date}) + 1\right)$$
+### 2.2 Destination Arrival, Return to Head Office & Fuel Efficiency
+* **Outbound Distance (HO → Tujuan):**
+  $$\text{outbound\_distance\_km} = \text{km\_arrival} - \text{km\_depart}$$
+* **Return Distance (Tujuan → HO):**
+  $$\text{return\_distance\_km} = \text{km\_return\_arrival} - \text{km\_return\_depart}$$
+* **Total Actual Round-Trip Distance:**
+  $$\text{actual\_distance\_km} = \text{km\_return\_arrival} - \text{km\_depart}$$
+  *(Before `RETURNED_TO_HO`, `actual_distance_km` reflects `outbound_distance_km`).*
+* **Actual Trip Days (Round-Trip):**
+  $$\text{actual\_days} = \max\left(1, \text{DATEDIFF}(\text{return\_arrival\_date}, \text{depart\_date}) + 1\right)$$
   *(Can be manually overridden by Admin/Accounting if half-day rules apply).*
 * **Fuel Consumed & Ratio:**
   $$\text{fuel\_used\_liter} = \left(\text{fuel\_stock\_depart} + \sum \text{liters}_{\text{GO}}\right) - \text{fuel\_stock\_remaining}$$

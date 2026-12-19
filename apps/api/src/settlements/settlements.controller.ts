@@ -5,6 +5,7 @@ import {
   Get,
   Param,
   ParseIntPipe,
+  Patch,
   Post,
   Req,
   UseGuards,
@@ -63,6 +64,17 @@ export class SettlementsController {
   ) {
     await this.settlementsService.verifyPermission(req.user, 'canCreate');
     return this.settlementsService.addExpense(spjId, req.user!.userId!, dto);
+  }
+
+  @Patch(':spjId/expenses/:expenseId')
+  async updateExpense(
+    @Req() req: AuthReq,
+    @Param('spjId', ParseIntPipe) spjId: number,
+    @Param('expenseId', ParseIntPipe) expenseId: number,
+    @Body() dto: AddSettlementExpenseDto,
+  ) {
+    await this.settlementsService.verifyPermission(req.user, 'canEdit');
+    return this.settlementsService.updateExpense(spjId, expenseId, dto);
   }
 
   @Delete(':spjId/expenses/:expenseId')

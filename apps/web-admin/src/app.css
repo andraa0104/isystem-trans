@@ -60,7 +60,153 @@ html.dark {
   color-scheme: dark;
 }
 
+.reference-editor ol,
+.reference-content ol {
+  list-style-type: decimal;
+  padding-inline-start: 1.5rem;
+}
+
+.reference-editor ol[data-list-style='lower-alpha'],
+.reference-content ol[data-list-style='lower-alpha'] {
+  list-style-type: lower-alpha;
+}
+
+.reference-editor ol[data-list-style='upper-alpha'],
+.reference-content ol[data-list-style='upper-alpha'] {
+  list-style-type: upper-alpha;
+}
+
+.reference-editor ol[data-list-style='lower-roman'],
+.reference-content ol[data-list-style='lower-roman'] {
+  list-style-type: lower-roman;
+}
+
+.reference-editor ol[data-list-style='upper-roman'],
+.reference-content ol[data-list-style='upper-roman'] {
+  list-style-type: upper-roman;
+}
+
+.reference-editor ul,
+.reference-content ul {
+  list-style-type: disc;
+  padding-inline-start: 1.5rem;
+}
+
+.reference-editor ul[data-list-style='circle'],
+.reference-content ul[data-list-style='circle'] {
+  list-style-type: circle;
+}
+
+.reference-editor ul[data-list-style='square'],
+.reference-content ul[data-list-style='square'] {
+  list-style-type: square;
+}
+
+.reference-editor ul[data-list-style='dash'],
+.reference-content ul[data-list-style='dash'] {
+  list-style: none;
+}
+
+.reference-editor ul[data-list-style='dash'] li::marker,
+.reference-content ul[data-list-style='dash'] li::marker {
+  content: '– ';
+}
+
+.reference-editor li:has(b, strong)::marker,
+.reference-content li:has(b, strong)::marker {
+  font-weight: bold;
+}
+
+.reference-editor li:has(i, em)::marker,
+.reference-content li:has(i, em)::marker {
+  font-style: italic;
+}
+
+.reference-editor ol[data-list-style='lower-alpha'],
+.reference-content ol[data-list-style='lower-alpha'] {
+  --reference-counter-style: lower-alpha;
+}
+
+.reference-editor ol[data-list-style='upper-alpha'],
+.reference-content ol[data-list-style='upper-alpha'] {
+  --reference-counter-style: upper-alpha;
+}
+
+.reference-editor ol[data-list-style='lower-roman'],
+.reference-content ol[data-list-style='lower-roman'] {
+  --reference-counter-style: lower-roman;
+}
+
+.reference-editor ol[data-list-style='upper-roman'],
+.reference-content ol[data-list-style='upper-roman'] {
+  --reference-counter-style: upper-roman;
+}
+
+.reference-editor ul[data-list-style='circle'],
+.reference-content ul[data-list-style='circle'] {
+  --reference-bullet: '○';
+}
+
+.reference-editor ul[data-list-style='square'],
+.reference-content ul[data-list-style='square'] {
+  --reference-bullet: '▪';
+}
+
+.reference-editor ul[data-list-style='dash'],
+.reference-content ul[data-list-style='dash'] {
+  --reference-bullet: '–';
+}
+
+:is(.reference-editor, .reference-content) :is(ol, ul):has(> li u) {
+  list-style: none;
+}
+
+:is(.reference-editor, .reference-content) :is(ol, ul):has(> li u) > li {
+  position: relative;
+}
+
+:is(.reference-editor, .reference-content) :is(ol, ul):has(> li u) > li::before {
+  position: absolute;
+  inset-inline-start: -1.5rem;
+  width: 1.25rem;
+  text-align: right;
+}
+
+:is(.reference-editor, .reference-content) ol:has(> li u) > li::before {
+  content: counter(list-item, var(--reference-counter-style, decimal)) '.';
+}
+
+:is(.reference-editor, .reference-content) ul:has(> li u) > li::before {
+  content: var(--reference-bullet, '•');
+}
+
+.reference-editor li:has(b, strong)::before,
+.reference-content li:has(b, strong)::before {
+  font-weight: bold;
+}
+
+.reference-editor li:has(i, em)::before,
+.reference-content li:has(i, em)::before {
+  font-style: italic;
+}
+
+.reference-editor li:has(u)::before,
+.reference-content li:has(u)::before {
+  text-decoration: underline;
+}
+
+.reference-editor blockquote,
+.reference-content blockquote {
+  margin-left: 1rem;
+  border-left: 2px solid #cbd5e1;
+  padding-left: 0.75rem;
+}
+
 @media print {
+  @page {
+    size: A4 portrait;
+    margin: 10mm;
+  }
   .no-print {
     display: none !important;
   }

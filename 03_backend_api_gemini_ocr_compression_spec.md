@@ -92,7 +92,9 @@ Protected by `@Roles('SUPER_ADMIN')`:
 2. **SPJ Orders (`/api/v1/spj`):**
    * `GET /spj`, `GET /spj/:id`, `POST /spj`
    * `POST /spj/:id/depart` — Saves `km_depart`, `depart_ai_detected_km`, `depart_ai_confidence`, `depart_is_manual_override`, `depart_odometer_photo_url`, transitions `status -> ON_TRIP`, logs `DEPART` GPS point.
-   * `POST /spj/:id/arrive` — Saves `km_arrival`, `arrival_ai_detected_km`, `arrival_ai_confidence`, `arrival_is_manual_override`, `arrival_odometer_photo_url`, `fuel_stock_remaining`, calculates `actual_distance_km`, `fuel_used_liter`, `km_per_liter`, transitions `status -> ARRIVED`.
+   * `POST /spj/:id/arrive` — Saves destination arrival (`arrival_date`, `arrival_time`, `km_arrival`, `arrival_ai_*`, `arrival_odometer_photo_url`), computes `outbound_distance_km`, transitions `status -> ARRIVED`, logs `ARRIVE` GPS point.
+   * `POST /spj/:id/return-depart` — Saves return departure from destination to Head Office (`return_depart_date`, `return_depart_time`, `km_return_depart`), transitions `status -> RETURNING_TO_HO`, logs `RETURN_DEPART` GPS point.
+   * `POST /spj/:id/return-arrive` — Saves arrival back at Head Office (`return_arrival_date`, `return_arrival_time`, `km_return_arrival`, `return_arrival_ai_*`, `return_arrival_odometer_photo_url`, final `fuel_stock_remaining`), calculates `return_distance_km`, round-trip `actual_distance_km`, `actual_days`, `fuel_used_liter`, `km_per_liter`, auto-generates crew `AllowanceLog`, transitions `status -> RETURNED_TO_HO`, logs `RETURN_ARRIVE` GPS point.
 3. **Fuel, Allowances, Expenses & Services:**
    * `POST /api/v1/fuel`, `POST /api/v1/allowances/generate/:spjId`, `POST /api/v1/expenses`, `POST /api/v1/services` (all image uploads run through `MediaStorageService` WebP compression).
 4. **Form Dinas Settlement (`/api/v1/settlements`):**

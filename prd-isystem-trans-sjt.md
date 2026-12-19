@@ -37,13 +37,15 @@
    * **Gemini Vision Odometer OCR:** Compresses odometer photos (`1600px` WebP) and sends them to the active **Gemini Vision** model to auto-fill `km_depart` or `km_arrival` (allowing manual correction with audit logging).
    * Tracks GPS coordinates continuously in the background via Android Foreground Service (with **Dexie.js** IndexedDB offline queueing for Kalimantan blank-spot routes) and syncs in batches.
    * Logs on-road fuel refills (`GO`), e-Toll, ferry crossings, tire repairs, truck wash, and loading/unloading labor with compressed receipt photos.
-4. **Arrival, Allowance & Service History (`web-admin`):**
-   * Records arrival date/time, `km_arrival`, actual distance (`km_arrival - km_depart`), remaining fuel sounding (`fuel_stock_remaining`), fuel consumption, and efficiency (`km_per_liter`).
-   * Calculates daily meal allowance (`Uang Makan`) and pocket money (`Uang Saku`) per crew member based on actual trip days.
+4. **Arrival at Destination, Return to Head Office, Allowance & Service History (`web-admin`):**
+   * Records arrival at customer destination (`ARRIVED`: `arrival_date`, `arrival_time`, `km_arrival`, `outbound_distance_km`).
+   * Records departure back to Head Office (`RETURNING_TO_HO`: `return_depart_date`, `return_depart_time`, `km_return_depart`) while continuing GPS tracking and on-road `GO` fuel / expense logging.
+   * Records arrival back at Head Office (`RETURNED_TO_HO`: `return_arrival_date`, `return_arrival_time`, `km_return_arrival`, `return_distance_km`, total round-trip `actual_distance_km = km_return_arrival - km_depart`, final tank sounding `fuel_stock_remaining`, fuel consumption, and efficiency `km_per_liter`).
+   * Calculates daily meal allowance (`Uang Makan`) and pocket money (`Uang Saku`) per crew member based on actual round-trip days (`depart_date` to `return_arrival_date`).
 5. **Accounting Settlement (`FORM DINAS` on `web-admin`):**
-   * Categorizes all trip expenses into 5 standard accounting columns: **Transportasi**, **Hotel**, **Makan**, **Lain-lain**, and **Uang Saku**.
+   * Categorizes all round-trip expenses into 5 standard accounting columns: **Transportasi**, **Hotel**, **Makan**, **Lain-lain**, and **Uang Saku**.
    * Calculates `balance_difference_rp` = `cash_advance_rp` - `total_expenses` (Sisa Lebih/Kurang Uang Muka).
-   * Accounting verifies and approves the settlement, locking the SPJ (`CLOSED`) and updating the vehicle's master `current_km`, `current_fuel_stock`, and `current_fuel_avg_price` for the next trip.
+   * Accounting verifies (`VERIFIED_ACCOUNTING`) and approves the settlement, locking the SPJ (`CLOSED`) and updating the vehicle's master `current_km = km_return_arrival`, `current_fuel_stock`, and `current_fuel_avg_price` for the next trip.
 
 ---
 

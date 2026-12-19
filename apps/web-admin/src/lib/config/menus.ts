@@ -11,7 +11,8 @@ import {
   Users,
   ShieldCheck,
   Sparkles,
-  Smartphone
+  Smartphone,
+  FileSpreadsheet
 } from '@lucide/svelte';
 
 export type RoleCode = 'SUPER_ADMIN' | 'ADMIN_OPS' | 'ACCOUNTING' | 'MANAGER' | 'DRIVER';
@@ -30,6 +31,7 @@ export interface MenuItem {
 export const MENUS: MenuItem[] = [
   { code: 'dashboard', name: 'Dashboard', route: '/dashboard', icon: LayoutDashboard, group: 'Utama' },
   { code: 'spj_list', name: 'Daftar SPJ', route: '/spj', icon: FileText, group: 'Operasional' },
+  { code: 'service_requests', name: 'Request Jasa', route: '/service-requests', icon: FileSpreadsheet, group: 'Operasional' },
   { code: 'fuel_logs', name: 'Log BBM', route: '/fuel', icon: Fuel, group: 'Operasional' },
   { code: 'allowance_calc', name: 'Uang Dinas', route: '/allowances', icon: Wallet, group: 'Operasional' },
   { code: 'trip_expenses', name: 'Biaya Perjalanan', route: '/expenses', icon: Receipt, group: 'Operasional' },

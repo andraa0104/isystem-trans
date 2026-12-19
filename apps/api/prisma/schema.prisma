@@ -20,6 +20,8 @@ enum SpjStatus {
   DRAFT
   ON_TRIP
   ARRIVED
+  RETURNING_TO_HO
+  RETURNED_TO_HO
   VERIFIED_ACCOUNTING
   CLOSED
 }
@@ -37,12 +39,20 @@ enum ExpenseGroup {
   UANG_SAKU
 }
 
+enum ServiceRequestStatus {
+  DRAFT
+  INVOICED
+  PAID
+}
+
 enum GpsEventType {
   INTERVAL
   DEPART
   FUEL_GO
   EXPENSE
   ARRIVE
+  RETURN_DEPART
+  RETURN_ARRIVE
 }
 
 // ==========================================================
@@ -95,10 +105,11 @@ model Vehicle {
   createdAt           DateTime  @default(now()) @map("created_at") @db.Timestamp(0)
   updatedAt           DateTime  @updatedAt @map("updated_at") @db.Timestamp(0)
 
-  spjOrders       SpjOrder[]
-  fuelLogs        FuelLog[]
-  vehicleServices VehicleService[]
-  gpsTracks       GpsTrack[]
+  spjOrders           SpjOrder[]
+  fuelLogs            FuelLog[]
+  vehicleServices     VehicleService[]
+  gpsTracks           GpsTrack[]
+  serviceRequestItems ServiceRequestItem[]
 
   @@map("vehicles")
 }
@@ -114,13 +125,14 @@ model Driver {
   createdAt  DateTime       @default(now()) @map("created_at") @db.Timestamp(0)
   updatedAt  DateTime       @updatedAt @map("updated_at") @db.Timestamp(0)
 
-  users             User[]
-  primarySpjOrders  SpjOrder[]       @relation("PrimaryDriver")
-  assistantSpjOrder SpjOrder[]       @relation("AssistantDriver")
-  fuelLogs          FuelLog[]
-  allowanceLogs     AllowanceLog[]
-  vehicleServices   VehicleService[]
-  gpsTracks         GpsTrack[]
+  users               User[]
+  primarySpjOrders    SpjOrder[]           @relation("PrimaryDriver")
+  assistantSpjOrder   SpjOrder[]           @relation("AssistantDriver")
+  fuelLogs            FuelLog[]
+  allowanceLogs       AllowanceLog[]
+  vehicleServices     VehicleService[]
+  gpsTracks           GpsTrack[]
+  serviceRequestItems ServiceRequestItem[]
 
   @@map("drivers")
 }
@@ -143,14 +155,15 @@ model User {
   driver      Driver?              @relation(fields: [driverId], references: [id], onDelete: SetNull)
   permissions UserMenuPermission[]
 
-  updatedAiConfigs AiConfig[]
-  otaReleases      MobileOtaRelease[]
-  createdSpjs      SpjOrder[]         @relation("SpjCreatedBy")
-  verifiedSpjs     SpjOrder[]         @relation("SpjVerifiedBy")
-  approvedSpjs     SpjOrder[]         @relation("SpjApprovedBy")
-  createdFuelLogs  FuelLog[]
-  createdExpenses  TripExpense[]
-  createdServices  VehicleService[]
+  updatedAiConfigs       AiConfig[]
+  otaReleases            MobileOtaRelease[]
+  createdSpjs            SpjOrder[]         @relation("SpjCreatedBy")
+  verifiedSpjs           SpjOrder[]         @relation("SpjVerifiedBy")
+  approvedSpjs           SpjOrder[]         @relation("SpjApprovedBy")
+  createdFuelLogs        FuelLog[]
+  createdExpenses        TripExpense[]
+  createdServices        VehicleService[]
+  createdServiceRequests ServiceRequest[]
 
   @@map("users")
 }
@@ -237,15 +250,29 @@ model SpjOrder {
   estDays           Int      @default(1) @map("est_days")
   cashAdvanceRp     Decimal  @default(0.00) @map("cash_advance_rp") @db.Decimal(15, 2)
 
-  // Arrival, Actuals & AI OCR Audit
+  // Arrival at Destination & AI OCR Audit
   arrivalDate             DateTime? @map("arrival_date") @db.Date
   arrivalTime             DateTime? @map("arrival_time") @db.Time(0)
   actualDays              Int       @default(0) @map("actual_days")
   kmArrival               Int?      @map("km_arrival")
+  outboundDistanceKm      Int       @default(0) @map("outbound_distance_km")
   arrivalAiDetectedKm     Int?      @map("arrival_ai_detected_km")
   arrivalAiConfidence     Decimal?  @map("arrival_ai_confidence") @db.Decimal(4, 2)
   arrivalIsManualOverride Boolean   @default(false) @map("arrival_is_manual_override")
   arrivalOdometerPhotoUrl String?   @map("arrival_odometer_photo_url") @db.VarChar(255)
+
+  // Return to Head Office (Kembali ke HO -> Tiba di HO)
+  returnDepartDate              DateTime? @map("return_depart_date") @db.Date
+  returnDepartTime              DateTime? @map("return_depart_time") @db.Time(0)
+  kmReturnDepart                Int?      @map("km_return_depart")
+  returnArrivalDate             DateTime? @map("return_arrival_date") @db.Date
+  returnArrivalTime             DateTime? @map("return_arrival_time") @db.Time(0)
+  kmReturnArrival               Int?      @map("km_return_arrival")
+  returnDistanceKm              Int       @default(0) @map("return_distance_km")
+  returnArrivalAiDetectedKm     Int?      @map("return_arrival_ai_detected_km")
+  returnArrivalAiConfidence     Decimal?  @map("return_arrival_ai_confidence") @db.Decimal(4, 2)
+  returnArrivalIsManualOverride Boolean   @default(false) @map("return_arrival_is_manual_override")
+  returnArrivalOdometerPhotoUrl String?   @map("return_arrival_odometer_photo_url") @db.VarChar(255)
 
   actualDistanceKm   Int      @default(0) @map("actual_distance_km")
   fuelStockRemaining Decimal? @map("fuel_stock_remaining") @db.Decimal(10, 4)
@@ -415,4 +442,59 @@ model GpsTrack {
   @@index([spjId, recordedAt], map: "idx_gps_spj_time")
   @@index([vehicleId, recordedAt], map: "idx_gps_vehicle_time")
   @@map("gps_tracks")
+}
+
+// ==========================================================
+// 8. REQUEST JASA / PERMINTAAN JASA TRANSPORTASI (REKAP -> INVOICE CUSTOMER)
+// ==========================================================
+
+model ServiceRequest {
+  id            Int                  @id @default(autoincrement())
+  requestYear   Int                  @map("request_year")
+  requestNumber Int                  @map("request_number")
+  requestCode   String               @unique @map("request_code") @db.VarChar(50)
+  periodMonth   Int                  @map("period_month")
+  requestDate   DateTime             @map("request_date") @db.Date
+  status        ServiceRequestStatus @default(DRAFT)
+  invoiceNumber String?              @unique @map("invoice_number") @db.VarChar(60)
+  invoiceDate   DateTime?            @map("invoice_date") @db.Date
+  paidDate      DateTime?            @map("paid_date") @db.Date
+  notes         String?              @db.Text
+  createdBy     Int                  @map("created_by")
+  createdAt     DateTime             @default(now()) @map("created_at") @db.Timestamp(0)
+  updatedAt     DateTime             @updatedAt @map("updated_at") @db.Timestamp(0)
+
+  creator User                 @relation(fields: [createdBy], references: [id])
+  items   ServiceRequestItem[]
+
+  @@unique([requestYear, requestNumber], map: "uq_service_request_year_number")
+  @@index([status], map: "idx_service_request_status")
+  @@map("service_requests")
+}
+
+model ServiceRequestItem {
+  id             Int       @id @default(autoincrement())
+  requestId      Int       @map("request_id")
+  lineNo         Int       @map("line_no")
+  departDate     DateTime? @map("depart_date") @db.Date
+  arrivalDate    DateTime? @map("arrival_date") @db.Date
+  vehicleId      Int?      @map("vehicle_id")
+  driverId       Int?      @map("driver_id")
+  driverName     String?   @map("driver_name") @db.VarChar(120)
+  customerName   String    @map("customer_name") @db.VarChar(255)
+  reference      String?   @db.Text
+  destination    String    @db.VarChar(255)
+  qty            Decimal   @default(1.00) @db.Decimal(14, 2)
+  unit           String    @default("RIT") @db.VarChar(20)
+  price          Decimal   @default(0.00) @db.Decimal(15, 2)
+  amountRp       Decimal   @default(0.00) @map("amount_rp") @db.Decimal(15, 2)
+  shippingCostRp Decimal   @default(0.00) @map("shipping_cost_rp") @db.Decimal(15, 2)
+
+  request ServiceRequest @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  vehicle Vehicle?       @relation(fields: [vehicleId], references: [id], onDelete: SetNull)
+  driver  Driver?        @relation(fields: [driverId], references: [id], onDelete: SetNull)
+
+  @@index([requestId], map: "idx_sri_request")
+  @@index([customerName], map: "idx_sri_customer")
+  @@map("service_request_items")
 }

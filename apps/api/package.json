@@ -4,6 +4,7 @@
   "description": "isystem trans Backend API (NestJS + Prisma + MySQL)",
   "private": true,
   "scripts": {
+    "dev": "nest start --watch",
     "build": "nest build",
     "start": "node dist/main",
     "start:dev": "nest start --watch",
