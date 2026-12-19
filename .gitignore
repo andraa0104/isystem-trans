@@ -1,5 +1,12 @@
 node_modules/
 dist/
+.svelte-kit/
+build/
+.vite/
+coverage/
+playwright-report/
+test-results/
+*.tsbuildinfo
 .env
 *.log
 uploads/

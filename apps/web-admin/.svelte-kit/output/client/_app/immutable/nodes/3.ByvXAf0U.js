@@ -1,1 +1,0 @@
-import{$ as e,Q as t,q as n}from"../chunks/B3-bbibx.js";import{t as r}from"../chunks/BjIGaWGz.js";import{t as i}from"../chunks/B9yV_MUS.js";function a(a,o){e(o,!0),n(()=>{i.ready&&r(i.isAuthenticated?`/dashboard`:`/login`,{replaceState:!0})}),t()}export{a as component};
