@@ -1,0 +1,16 @@
+[Unit]
+Description=isystem trans Backend API (NestJS + Prisma 7)
+After=network.target
+
+[Service]
+Type=simple
+User=www-data
+WorkingDirectory=/var/www/isystem-trans/apps/api
+Environment=NODE_ENV=production
+Environment=PORT=3000
+ExecStart=/usr/bin/node dist/src/main.js
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

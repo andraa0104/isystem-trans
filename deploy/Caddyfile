@@ -1,0 +1,20 @@
+:8093 {
+    # Proxy request API ke NestJS (systemd)
+    handle /api/* {
+        reverse_proxy 127.0.0.1:3000
+    }
+
+    # Proxy file upload WebP (struk, odometer, nota service) ke NestJS
+    handle /uploads/* {
+        reverse_proxy 127.0.0.1:3000
+    }
+
+    # Serve hasil build statis SvelteKit (web-admin)
+    handle {
+        root * /var/www/isystem-trans/apps/web-admin/build
+        try_files {path} /index.html
+        file_server
+    }
+
+    encode gzip
+}
