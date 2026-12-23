@@ -507,16 +507,31 @@ export class SettlementsService {
   }
 
   async findOne(spjId: number) {
-    const spj = await this.prisma.spjOrder.findUnique({
-      where: { id: spjId },
-      include: SPJ_SETTLEMENT_INCLUDE,
-    });
+    const [spj, defaultApprover] = await Promise.all([
+      this.prisma.spjOrder.findUnique({
+        where: { id: spjId },
+        include: SPJ_SETTLEMENT_INCLUDE,
+      }),
+      this.prisma.user.findFirst({
+        where: { isActive: true, role: { code: 'MANAGER' } },
+        orderBy: { id: 'asc' },
+        select: {
+          id: true,
+          name: true,
+          username: true,
+          role: { select: { name: true, code: true } },
+        },
+      }),
+    ]);
 
     if (!spj) {
       throw new NotFoundException(`SPJ dengan ID ${spjId} tidak ditemukan.`);
     }
 
-    return this.serializeSettlement(spj, true);
+    return {
+      ...this.serializeSettlement(spj, true),
+      defaultApprover,
+    };
   }
 
   /**

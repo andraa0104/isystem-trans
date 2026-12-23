@@ -1439,8 +1439,8 @@
             <div>
               <p>Disetujui Oleh,</p>
               <div class="h-12"></div>
-              <p class="font-bold underline">{activeDetail.approver?.name ?? '........................'}</p>
-              <p>{(activeDetail.approver as { role?: { name?: string } } | null)?.role?.name ?? 'Manager Operasional'}</p>
+              <p class="font-bold underline">{activeDetail.approver?.name ?? (activeDetail as any).defaultApprover?.name ?? '........................'}</p>
+              <p>{(activeDetail.approver as { role?: { name?: string } } | null)?.role?.name ?? (activeDetail as any).defaultApprover?.role?.name ?? 'Manager'}</p>
             </div>
           </div>
         </div>
