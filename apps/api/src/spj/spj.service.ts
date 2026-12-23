@@ -245,7 +245,7 @@ export class SpjService {
   }
 
   async getFormOptions() {
-    const [latestSpj, vehicles, drivers] = await Promise.all([
+    const [latestSpj, vehicles, drivers, managerUser] = await Promise.all([
       this.prisma.spjOrder.findFirst({
         orderBy: { spjNumber: 'desc' },
         select: { spjNumber: true },
@@ -284,6 +284,11 @@ export class SpjService {
           },
         },
       }),
+      this.prisma.user.findFirst({
+        where: { isActive: true, role: { code: 'MANAGER' } },
+        orderBy: { id: 'asc' },
+        select: { name: true },
+      }),
     ]);
 
     const nextSpjNumber = (latestSpj?.spjNumber ?? 0) + 1;
@@ -292,6 +297,7 @@ export class SpjService {
     return {
       nextSpjNumber,
       nextSpjCode,
+      managerName: managerUser?.name ?? null,
       fuelTypes: ['DEXLITE', 'SOLAR', 'PERTAMINA DEX', 'PERTALITE', 'PERTAMAX'],
       vehicles: vehicles.map((v) => ({
         id: v.id,

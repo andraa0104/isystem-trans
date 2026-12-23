@@ -306,6 +306,7 @@
   let drivers = $state<DriverOption[]>([]);
   let fuelTypes = $state<string[]>(['DEXLITE', 'SOLAR', 'PERTAMINA DEX', 'PERTALITE', 'PERTAMAX']);
   let nextSpjCode = $state('SPJ/SJT - 1');
+  let managerName = $state('');
   let loading = $state(true);
   let loadingDetail = $state(false);
   let loadingDetailId = $state<number | null>(null);
@@ -753,6 +754,7 @@
       if (optRes.ok) {
         const opt = await optRes.json();
         nextSpjCode = opt.nextSpjCode ?? nextSpjCode;
+        managerName = opt.managerName ?? '';
         vehicles = opt.vehicles ?? [];
         drivers = opt.drivers ?? [];
         if (Array.isArray(opt.fuelTypes) && opt.fuelTypes.length > 0) {
@@ -3066,8 +3068,8 @@
                 <div class="mt-14 border-t border-slate-400 pt-1">{d.driver.name}</div>
               </div>
               <div>
-                <p class="font-semibold">Accounting / Manager</p>
-                <div class="mt-14 border-t border-slate-400 pt-1">{d.approver?.name ?? d.verifier?.name ?? '....................'}</div>
+                <p class="font-semibold">Manager</p>
+                <div class="mt-14 border-t border-slate-400 pt-1">{managerName || '....................'}</div>
               </div>
             </div>
           </div>

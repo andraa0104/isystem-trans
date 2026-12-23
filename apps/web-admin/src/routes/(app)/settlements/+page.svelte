@@ -3,6 +3,7 @@
   import { fade, fly, scale } from 'svelte/transition';
   import { page } from '$app/state';
   import { auth } from '#lib/stores/auth.svelte';
+  import { ROLE_LABEL } from '#lib/config/menus';
   import NumberTicker from '#lib/components/ui/NumberTicker.svelte';
   import ReceiptZoomModal from '#lib/components/ui/ReceiptZoomModal.svelte';
   import {
@@ -1427,19 +1428,19 @@
               <p>Dibuat / Diserahkan Oleh,</p>
               <div class="h-12"></div>
               <p class="font-bold underline">{activeDetail.driver.name}</p>
-              <p>Driver ({activeDetail.driver.nik})</p>
+              <p>Driver ({activeDetail.vehicle.plateNumber})</p>
             </div>
             <div>
               <p>Diverifikasi Oleh,</p>
               <div class="h-12"></div>
-              <p class="font-bold underline">{activeDetail.verifier?.name ?? '........................'}</p>
-              <p>Accounting</p>
+              <p class="font-bold underline">{auth.user?.name ?? activeDetail.verifier?.name ?? '........................'}</p>
+              <p>{auth.user?.role ? ROLE_LABEL[auth.user.role] : 'Accounting'}</p>
             </div>
             <div>
               <p>Disetujui Oleh,</p>
               <div class="h-12"></div>
               <p class="font-bold underline">{activeDetail.approver?.name ?? '........................'}</p>
-              <p>Manager Operasional</p>
+              <p>{(activeDetail.approver as { role?: { name?: string } } | null)?.role?.name ?? 'Manager Operasional'}</p>
             </div>
           </div>
         </div>

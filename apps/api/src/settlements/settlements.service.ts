@@ -47,10 +47,10 @@ const SPJ_SETTLEMENT_INCLUDE = {
     select: { id: true, nik: true, name: true, position: true, phone: true },
   },
   verifier: {
-    select: { id: true, name: true, username: true },
+    select: { id: true, name: true, username: true, role: { select: { name: true, code: true } } },
   },
   approver: {
-    select: { id: true, name: true, username: true },
+    select: { id: true, name: true, username: true, role: { select: { name: true, code: true } } },
   },
   fuelLogs: {
     orderBy: { refillDate: 'asc' as const },
