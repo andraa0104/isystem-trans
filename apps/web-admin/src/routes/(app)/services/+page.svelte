@@ -3,7 +3,6 @@
   import { fade, fly, scale } from 'svelte/transition';
   import { auth } from '#lib/stores/auth.svelte';
   import { compressReceiptImage } from '#lib/utils/image-compression';
-  import BorderBeam from '#lib/components/ui/BorderBeam.svelte';
   import NumberTicker from '#lib/components/ui/NumberTicker.svelte';
   import ReceiptZoomModal from '#lib/components/ui/ReceiptZoomModal.svelte';
   import {
@@ -557,7 +556,6 @@
 <div class="space-y-6">
   <!-- Modern Hero Header + Segmented Pill Tabs (Seragam dengan Halaman Lain) -->
   <div class="relative overflow-hidden rounded-3xl border border-slate-200/80 bg-white p-6 shadow-sm dark:border-slate-800 dark:bg-slate-900">
-    <BorderBeam size={180} duration={9} />
     <!-- Ambient Decorative Mesh (Cyan-Sky Operasional Accent) -->
     <div class="pointer-events-none absolute -top-24 -right-20 size-72 rounded-full bg-cyan-500/10 blur-3xl dark:bg-cyan-500/15"></div>
     <div class="pointer-events-none absolute -bottom-24 left-1/3 size-64 rounded-full bg-brand-500/10 blur-3xl dark:bg-brand-500/15"></div>
@@ -657,13 +655,6 @@
         </button>
       </div>
 
-      <p class="hidden text-xs text-slate-400 md:block">
-        {#if activeTab === 'logs'}
-          Daftar seluruh transaksi perawatan kendaraan beserta arsip foto invoice WebP terkompresi.
-        {:else}
-          Monitoring total biaya pemeliharaan dan selisih jarak tempuh (KM) sejak service terakhir tiap unit.
-        {/if}
-      </p>
     </div>
   </div>
 

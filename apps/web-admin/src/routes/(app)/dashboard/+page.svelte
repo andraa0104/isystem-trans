@@ -2,7 +2,6 @@
   import { onDestroy, onMount } from 'svelte';
   import { fly } from 'svelte/transition';
   import { auth } from '#lib/stores/auth.svelte';
-  import BorderBeam from '#lib/components/ui/BorderBeam.svelte';
   import NumberTicker from '#lib/components/ui/NumberTicker.svelte';
   import FleetLiveMap, {
     type MapFleetItem,
@@ -470,7 +469,6 @@
   <div
     class="relative overflow-hidden rounded-3xl border border-slate-200/80 bg-white p-6 shadow-sm dark:border-slate-800 dark:bg-slate-900"
   >
-    <BorderBeam size={180} duration={9} />
     <!-- Ambient Decorative Mesh -->
     <div
       class="pointer-events-none absolute -top-24 -right-20 size-72 rounded-full bg-brand-500/10 blur-3xl dark:bg-brand-500/15"
@@ -598,13 +596,6 @@
         </button>
       </div>
 
-      <p class="hidden text-xs text-slate-400 md:block">
-        {#if activeTab === 'command'}
-          Peta interaktif Leaflet terhubung SSE <code>/tracking/stream</code> • {gpsActiveFleetCount} armada memiliki posisi GPS.
-        {:else}
-          Pipeline status SPJ, efisiensi BBM bulanan, dan daftar tunggu verifikasi Form Dinas.
-        {/if}
-      </p>
     </div>
   </div>
 
@@ -633,7 +624,6 @@
       class="group relative overflow-hidden rounded-2xl border border-slate-200/80 bg-white p-5 shadow-xs transition hover:-translate-y-0.5 hover:shadow-md dark:border-slate-800 dark:bg-slate-900"
     >
       {#if kpis.activeTrips > 0}
-        <BorderBeam size={110} duration={5} />
       {/if}
       <div class="flex items-start justify-between">
         <div>
@@ -850,7 +840,6 @@
                     {selectedVehicleId === v.vehicleId ? 'bg-brand-50/50 dark:bg-brand-500/10' : ''}"
                 >
                   {#if v.status === 'ON_TRIP'}
-                    <BorderBeam size={80} duration={7} />
                   {/if}
                   <div class="flex items-start justify-between gap-2">
                     <button

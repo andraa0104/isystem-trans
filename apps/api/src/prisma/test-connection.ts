@@ -1,4 +1,5 @@
 import 'dotenv/config';
+import { PrismaMariaDb } from '@prisma/adapter-mariadb';
 import { PrismaClient } from '@prisma/client';
 
 async function testVpsDatabaseConnection() {
@@ -8,7 +9,8 @@ async function testVpsDatabaseConnection() {
     process.exit(1);
   }
 
-  const prisma = new PrismaClient();
+  const adapter = new PrismaMariaDb(dbUrl);
+  const prisma = new PrismaClient({ adapter });
   const start = Date.now();
 
   try {

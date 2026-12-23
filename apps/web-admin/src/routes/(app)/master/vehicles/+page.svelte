@@ -2,7 +2,6 @@
   import { onMount } from 'svelte';
   import { fade, fly, scale } from 'svelte/transition';
   import { auth } from '#lib/stores/auth.svelte';
-  import BorderBeam from '#lib/components/ui/BorderBeam.svelte';
   import NumberTicker from '#lib/components/ui/NumberTicker.svelte';
   import {
     Truck,
@@ -402,7 +401,6 @@
 <div class="space-y-6">
   <!-- Modern Hero Header + Segmented Pill Tabs (Seragam dengan User & Driver) -->
   <div class="relative overflow-hidden rounded-3xl border border-slate-200/80 bg-white p-6 shadow-sm dark:border-slate-800 dark:bg-slate-900">
-    <BorderBeam size={180} duration={9} />
     <!-- Ambient Decorative Mesh -->
     <div class="pointer-events-none absolute -top-24 -right-20 size-72 rounded-full bg-brand-500/10 blur-3xl dark:bg-brand-500/15"></div>
     <div class="pointer-events-none absolute -bottom-24 left-1/3 size-64 rounded-full bg-indigo-500/10 blur-3xl dark:bg-indigo-500/15"></div>
@@ -502,13 +500,6 @@
         </button>
       </div>
 
-      <p class="hidden text-xs text-slate-400 md:block">
-        {#if activeTab === 'vehicles'}
-          Tabel operasional daftar armada PT. Semesta Jaya Transport beserta status ketersediaan unit.
-        {:else}
-          Kartu monitoring stok BBM berantai, saldo awal SPJ berikutnya, dan posisi GPS terakhir armada.
-        {/if}
-      </p>
     </div>
   </div>
 
@@ -856,7 +847,6 @@
               class="group relative flex flex-col justify-between overflow-hidden rounded-2xl border border-slate-200/80 bg-white p-5 shadow-xs transition duration-200 hover:-translate-y-0.5 hover:shadow-md dark:border-slate-800 dark:bg-slate-900"
             >
               {#if v.activeTrip}
-                <BorderBeam size={140} duration={6} />
               {:else}
                 <div class="absolute inset-x-0 top-0 h-1 bg-gradient-to-r {vStyle.bar}"></div>
               {/if}

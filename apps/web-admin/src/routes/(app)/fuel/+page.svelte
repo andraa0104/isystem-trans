@@ -3,7 +3,6 @@
   import { fade, fly, scale } from 'svelte/transition';
   import { auth } from '#lib/stores/auth.svelte';
   import { compressReceiptImage } from '#lib/utils/image-compression';
-  import BorderBeam from '#lib/components/ui/BorderBeam.svelte';
   import NumberTicker from '#lib/components/ui/NumberTicker.svelte';
   import ReceiptZoomModal from '#lib/components/ui/ReceiptZoomModal.svelte';
   import {
@@ -130,6 +129,9 @@
   let openSpjs = $state<SpjOption[]>([]);
   let allSpjs = $state<SpjOption[]>([]);
   let fuelTypes = $state<string[]>(DEFAULT_FUEL_TYPES);
+  let refPrices = $state<Record<string, number>>({});
+  let priceSource = $state<'LIVE' | 'CACHE' | 'DB_FALLBACK' | ''>('');
+  let loadingPrices = $state(false);
   let loading = $state(true);
   let error = $state('');
 
@@ -281,6 +283,19 @@
     return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
   }
 
+  function formatRupiahInput(val: number): string {
+    const n = Math.round(Number(val) || 0);
+    return n > 0 ? new Intl.NumberFormat('id-ID').format(n) : '';
+  }
+
+  function handlePriceInput(e: Event) {
+    const input = e.currentTarget as HTMLInputElement;
+    const digits = input.value.replace(/\D/g, '');
+    const numeric = digits ? parseInt(digits, 10) : 0;
+    formPrice = numeric;
+    input.value = numeric > 0 ? new Intl.NumberFormat('id-ID').format(numeric) : '';
+  }
+
   function toInputDate(iso: string | null | undefined): string {
     return iso ? iso.slice(0, 10) : todayIsoDate();
   }
@@ -346,10 +361,42 @@
         allSpjs = opts.allSpjs ?? [];
         fuelTypes = opts.fuelTypes?.length ? opts.fuelTypes : DEFAULT_FUEL_TYPES;
       }
+      fetchRefPrices(false);
     } catch (e) {
       error = e instanceof Error ? e.message : 'Tidak dapat terhubung ke server API.';
     } finally {
       loading = false;
+    }
+  }
+
+  async function fetchRefPrices(forceRefresh = false) {
+    loadingPrices = true;
+    try {
+      const res = await fetch(
+        `${API_BASE}/fuel/prices${forceRefresh ? '?refresh=true' : ''}`,
+        { headers: authHeaders() }
+      );
+      if (res.ok) {
+        const data = await res.json();
+        if (data?.prices) {
+          refPrices = data.prices;
+          priceSource = data.source ?? 'DB_FALLBACK';
+          if (fuelModalOpen && editingFuelId === null && refPrices[formFuelType]) {
+            formPrice = refPrices[formFuelType];
+          }
+        }
+      }
+    } catch {
+      // Abaikan jika gagal mengambil harga referensi
+    } finally {
+      loadingPrices = false;
+    }
+  }
+
+  function selectFuelType(ft: string) {
+    formFuelType = ft;
+    if (refPrices[ft]) {
+      formPrice = refPrices[ft];
     }
   }
 
@@ -379,7 +426,7 @@
     formCategory = category ?? 'GO';
     formFuelType = fuelTypes[0] ?? 'DEXLITE';
     formLiters = 0;
-    formPrice = spj ? lastPriceFor(spj.id) || spj.fuelPriceInitial || 0 : 0;
+    formPrice = refPrices[formFuelType] || (spj ? lastPriceFor(spj.id) || spj.fuelPriceInitial || 0 : 0);
     existingPhotoUrl = null;
     removeExistingPhoto = false;
     formError = '';
@@ -572,7 +619,6 @@
 <div class="space-y-6">
   <!-- Hero Header + Segmented Tabs -->
   <div class="relative overflow-hidden rounded-3xl border border-slate-200/80 bg-white p-6 shadow-sm dark:border-slate-800 dark:bg-slate-900">
-    <BorderBeam size={180} duration={9} />
     <div class="pointer-events-none absolute -top-24 -right-20 size-72 rounded-full bg-cyan-500/10 blur-3xl dark:bg-cyan-500/15"></div>
     <div class="pointer-events-none absolute -bottom-24 left-1/3 size-64 rounded-full bg-brand-500/10 blur-3xl dark:bg-brand-500/15"></div>
 
@@ -657,13 +703,6 @@
         </button>
       </div>
 
-      <p class="hidden text-xs text-slate-400 md:block">
-        {#if activeTab === 'logs'}
-          Seluruh transaksi pengisian BBM beserta bukti struk SPBU WebP yang siap diaudit.
-        {:else}
-          Pantau stok awal, stok berangkat, harga rata-rata tertimbang, dan efisiensi BBM tiap SPJ.
-        {/if}
-      </p>
     </div>
   </div>
 
@@ -1245,18 +1284,40 @@
               </div>
 
               <div>
-                <span class="mb-2 block text-xs font-semibold tracking-wide text-slate-700 uppercase dark:text-slate-300">Jenis BBM</span>
+                <div class="mb-2 flex flex-wrap items-center justify-between gap-2">
+                  <span class="block text-xs font-semibold tracking-wide text-slate-700 uppercase dark:text-slate-300">Jenis BBM</span>
+                  <div class="flex items-center gap-2">
+                    {#if priceSource}
+                      <span class="rounded-full border px-2 py-0.5 text-[10px] font-semibold {priceSource === 'LIVE' ? 'border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-500/30 dark:bg-emerald-500/15 dark:text-emerald-300' : 'border-slate-200 bg-slate-50 text-slate-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-400'}">
+                        {priceSource === 'LIVE' ? 'Harga Live' : priceSource === 'CACHE' ? 'Harga Ref (Cache)' : 'Harga Ref (DB)'}
+                      </span>
+                    {/if}
+                    <button
+                      type="button"
+                      onclick={() => fetchRefPrices(true)}
+                      disabled={loadingPrices}
+                      title="Perbarui harga BBM referensi"
+                      class="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 py-0.5 text-[10px] font-semibold text-slate-600 transition hover:border-brand-300 hover:text-brand-600 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300"
+                    >
+                      <RefreshCw class="size-3 {loadingPrices ? 'animate-spin' : ''}" />
+                      Sync Harga
+                    </button>
+                  </div>
+                </div>
                 <div class="flex flex-wrap gap-2">
                   {#each fuelTypes as ft (ft)}
                     <button
                       type="button"
-                      onclick={() => (formFuelType = ft)}
+                      onclick={() => selectFuelType(ft)}
                       class="rounded-xl border px-3.5 py-2 text-xs font-bold transition
                         {formFuelType === ft
                           ? 'border-brand-600 bg-brand-600 text-white shadow-2xs'
                           : 'border-slate-200 bg-slate-50 text-slate-600 hover:border-brand-300 hover:bg-brand-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300'}"
                     >
                       {ft}
+                      {#if refPrices[ft]}
+                        <span class="ml-1 font-normal opacity-80">({formatRupiah(refPrices[ft])})</span>
+                      {/if}
                     </button>
                   {/each}
                 </div>
@@ -1277,10 +1338,18 @@
                 </div>
 
                 <div>
-                  <label for="f-price" class="mb-2 block text-xs font-semibold tracking-wide text-slate-700 uppercase dark:text-slate-300">Harga per Liter (IDR)</label>
+                  <label for="f-price" class="mb-2 block text-xs font-semibold tracking-wide text-slate-700 uppercase dark:text-slate-300">Harga per Liter (Rp)</label>
                   <div class="relative">
-                    <Wallet class="pointer-events-none absolute top-1/2 left-3.5 size-4 -translate-y-1/2 text-slate-400" />
-                    <input id="f-price" type="number" min="0" step="50" bind:value={formPrice} class="w-full rounded-xl border border-slate-200 bg-white py-3 pr-4 pl-10 text-base font-bold tabular-nums text-slate-900 transition focus:border-brand-500 focus:ring-3 focus:ring-brand-500/15 focus:outline-none dark:border-slate-700 dark:bg-slate-800/80 dark:text-white" />
+                    <span class="pointer-events-none absolute top-1/2 left-3.5 -translate-y-1/2 text-sm font-bold text-slate-400">Rp</span>
+                    <input
+                      id="f-price"
+                      type="text"
+                      inputmode="numeric"
+                      placeholder="0"
+                      value={formatRupiahInput(formPrice)}
+                      oninput={handlePriceInput}
+                      class="w-full rounded-xl border border-slate-200 bg-white py-3 pr-4 pl-10 text-base font-bold tabular-nums text-slate-900 transition focus:border-brand-500 focus:ring-3 focus:ring-brand-500/15 focus:outline-none dark:border-slate-700 dark:bg-slate-800/80 dark:text-white"
+                    />
                   </div>
                   <p class="mt-2 text-xs text-slate-500 dark:text-slate-400">
                     Total biaya: <strong class="text-slate-800 dark:text-slate-100">{formatRupiah(formTotalRp)}</strong>

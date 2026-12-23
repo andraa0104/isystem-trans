@@ -2,7 +2,7 @@
   import { page } from '$app/state';
   import { auth } from '#lib/stores/auth.svelte';
   import { MENUS, GROUP_ORDER } from '#lib/config/menus';
-  import { Truck, Sparkles } from '@lucide/svelte';
+  import { Truck } from '@lucide/svelte';
 
   let {
     collapsed = $bindable(false),
@@ -132,7 +132,6 @@
             <p class="truncate text-[15px] font-extrabold tracking-tight text-slate-900 dark:text-white dark:drop-shadow-xs">
               isystem trans
             </p>
-            <Sparkles class="size-3.5 shrink-0 text-brand-500 dark:text-cyan-300" />
           </div>
           <p class="mt-0.5 truncate text-[11px] font-medium text-slate-500 dark:text-slate-300/75">
             PT. Semesta Jaya Transport
@@ -175,7 +174,7 @@
                 class="menu-capsule group relative flex items-center gap-3 overflow-hidden rounded-2xl px-2.5 py-2 text-[13.5px] transition-all duration-200
                   {active
                     ? `border border-slate-200/90 bg-gradient-to-b from-white to-slate-50/90 font-semibold text-slate-900 shadow-[0_8px_20px_-6px_rgba(15,23,42,0.14),inset_0_1px_1px_rgba(255,255,255,0.9)] dark:border-white/25 dark:from-white/[0.22] dark:via-white/[0.11] dark:to-white/[0.05] dark:text-white dark:${accent.glow}`
-                    : 'border border-transparent font-medium text-slate-600 hover:-translate-y-[1.5px] hover:border-slate-200/80 hover:bg-white/80 hover:text-slate-900 hover:shadow-[0_6px_14px_-4px_rgba(15,23,42,0.08)] dark:text-slate-300/80 dark:hover:border-white/15 dark:hover:bg-gradient-to-b dark:hover:from-white/[0.11] dark:hover:to-white/[0.03] dark:hover:text-white dark:hover:shadow-[0_10px_20px_-6px_rgba(0,0,0,0.55),inset_0_1px_1px_rgba(255,255,255,0.2)]'}
+                    : 'border border-transparent font-medium text-slate-600 hover:-translate-y-[1.5px] hover:border-slate-200/80 hover:bg-white/80 hover:text-slate-900 hover:shadow-[0_6px_14px_-4px_rgba(15,23,42,0.08)] dark:text-slate-300/80 dark:hover:border-white/15 dark:hover:bg-gradient-to-b dark:hover:from-white/[0.11] dark:hover:to-white/[0.03] dark:hover:text-slate-900 dark:hover:shadow-[0_10px_20px_-6px_rgba(0,0,0,0.55),inset_0_1px_1px_rgba(255,255,255,0.2)]'}
                   {collapsed ? 'lg:justify-center lg:px-0 lg:py-2' : ''}"
               >
                 <!-- Top Specular Gloss Line on Active / Hover -->

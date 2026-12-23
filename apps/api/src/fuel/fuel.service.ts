@@ -11,6 +11,23 @@ import { CreateFuelLogDto, UpdateFuelLogDto } from './dto/fuel.dto';
 
 export const FUEL_TYPES = ['DEXLITE', 'SOLAR', 'PERTAMINA DEX', 'PERTALITE', 'PERTAMAX'];
 
+const DEFAULT_FALLBACK_PRICES: Record<string, number> = {
+  SOLAR: 6800,
+  PERTALITE: 10000,
+  PERTAMAX: 12950,
+  DEXLITE: 14550,
+  'PERTAMINA DEX': 14850,
+};
+
+const PRICE_CACHE_TTL_MS = 12 * 60 * 60 * 1000; // 12 jam
+
+export interface FuelPriceSnapshot {
+  region: string;
+  source: 'LIVE' | 'CACHE' | 'DB_FALLBACK';
+  updatedAt: string;
+  prices: Record<string, number>;
+}
+
 const FUEL_INCLUDE = {
   spj: {
     select: {
@@ -41,10 +58,96 @@ const FUEL_INCLUDE = {
 
 @Injectable()
 export class FuelService {
+  private priceCache: { expiresAt: number; data: FuelPriceSnapshot } | null = null;
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly mediaStorage: MediaStorageService,
   ) {}
+
+  private parseMyPertaminaPrices(html: string): Partial<Record<string, number>> {
+    const found: Partial<Record<string, number>> = {};
+    const patterns: Array<{ key: string; regex: RegExp }> = [
+      { key: 'PERTAMINA DEX', regex: /Pertamina\s*Dex[^0-9]{0,120}(?:Rp\.?\s*)?([12]\d[.,]\d{3})/i },
+      { key: 'DEXLITE', regex: /Dexlite[^0-9]{0,120}(?:Rp\.?\s*)?([12]\d[.,]\d{3})/i },
+      { key: 'PERTAMAX', regex: /Pertamax(?!\s*Turbo|\s*Green)[^0-9]{0,120}(?:Rp\.?\s*)?([12]\d[.,]\d{3})/i },
+      { key: 'PERTALITE', regex: /Pertalite[^0-9]{0,120}(?:Rp\.?\s*)?([1]?\d[.,]\d{3})/i },
+      { key: 'SOLAR', regex: /(?:Bio\s*)?Solar[^0-9]{0,120}(?:Rp\.?\s*)?([6-9][.,]\d{3}|[12]\d[.,]\d{3})/i },
+    ];
+    for (const p of patterns) {
+      const m = html.match(p.regex);
+      if (m?.[1]) {
+        const val = parseInt(m[1].replace(/[.,]/g, ''), 10);
+        if (!Number.isNaN(val) && val >= 5000 && val <= 35000) {
+          found[p.key] = val;
+        }
+      }
+    }
+    return found;
+  }
+
+  async getLatestPrices(forceRefresh = false): Promise<FuelPriceSnapshot> {
+    if (!forceRefresh && this.priceCache && Date.now() < this.priceCache.expiresAt) {
+      return { ...this.priceCache.data, source: 'CACHE' };
+    }
+
+    // Ambil harga terakhir dari DB sebagai fallback
+    const prices: Record<string, number> = { ...DEFAULT_FALLBACK_PRICES };
+    for (const ft of FUEL_TYPES) {
+      const latest = await this.prisma.fuelLog.findFirst({
+        where: { fuelType: ft },
+        orderBy: [{ refillDate: 'desc' }, { id: 'desc' }],
+        select: { pricePerLiter: true },
+      });
+      if (latest?.pricePerLiter) {
+        const dbPrice = Number(latest.pricePerLiter);
+        if (dbPrice > 0) prices[ft] = Math.round(dbPrice);
+      }
+    }
+
+    // Coba fetch live dari MyPertamina (timeout 5 detik)
+    let source: 'LIVE' | 'DB_FALLBACK' = 'DB_FALLBACK';
+    try {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 5000);
+      const res = await fetch('https://mypertamina.id/fuels-harga', {
+        signal: controller.signal,
+        headers: {
+          'User-Agent': 'Mozilla/5.0 (compatible; isystem-trans/1.0)',
+          Accept: 'text/html,application/xhtml+xml',
+        },
+      });
+      clearTimeout(timer);
+
+      if (res.ok) {
+        const html = await res.text();
+        const parsed = this.parseMyPertaminaPrices(html);
+        const parsedKeys = Object.keys(parsed);
+        if (parsedKeys.length > 0) {
+          for (const k of parsedKeys) {
+            if (parsed[k]) prices[k] = parsed[k]!;
+          }
+          source = 'LIVE';
+        }
+      }
+    } catch {
+      // Fallback aman ke harga DB / default
+    }
+
+    const snapshot: FuelPriceSnapshot = {
+      region: 'Kalimantan Timur (Referensi)',
+      source,
+      updatedAt: new Date().toISOString(),
+      prices,
+    };
+
+    this.priceCache = {
+      expiresAt: Date.now() + PRICE_CACHE_TTL_MS,
+      data: snapshot,
+    };
+
+    return snapshot;
+  }
 
   async verifyPermission(
     user: { userId?: number; role?: string } | undefined,

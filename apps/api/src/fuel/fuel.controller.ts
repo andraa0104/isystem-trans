@@ -7,6 +7,7 @@ import {
   ParseIntPipe,
   Patch,
   Post,
+  Query,
   Req,
   UploadedFile,
   UseGuards,
@@ -42,6 +43,15 @@ export class FuelController {
   async getFormOptions(@Req() req: AuthReq) {
     await this.fuelService.verifyPermission(req.user, 'canView');
     return this.fuelService.getFormOptions();
+  }
+
+  @Get('prices')
+  async getLatestPrices(
+    @Req() req: AuthReq,
+    @Query('refresh') refresh?: string,
+  ) {
+    await this.fuelService.verifyPermission(req.user, 'canView');
+    return this.fuelService.getLatestPrices(refresh === 'true');
   }
 
   @Post()

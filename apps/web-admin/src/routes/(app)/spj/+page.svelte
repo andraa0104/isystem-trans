@@ -4,7 +4,6 @@
   import { page } from '$app/state';
   import { auth } from '#lib/stores/auth.svelte';
   import { compressReceiptImage } from '#lib/utils/image-compression';
-  import BorderBeam from '#lib/components/ui/BorderBeam.svelte';
   import NumberTicker from '#lib/components/ui/NumberTicker.svelte';
   import ReceiptZoomModal from '#lib/components/ui/ReceiptZoomModal.svelte';
   import TimePicker24 from '#lib/components/ui/TimePicker24.svelte';
@@ -1579,7 +1578,6 @@
   <div
     class="no-print relative overflow-hidden rounded-3xl border border-slate-200/80 bg-white p-6 shadow-sm dark:border-slate-800 dark:bg-slate-900"
   >
-    <BorderBeam size={180} duration={9} />
     <!-- Ambient Decorative Mesh -->
     <div
       class="pointer-events-none absolute -top-24 -right-20 size-72 rounded-full bg-brand-500/10 blur-3xl dark:bg-brand-500/15"
@@ -1709,13 +1707,6 @@
         </button>
       </div>
 
-      <p class="hidden text-xs text-slate-400 md:block">
-        {#if activeTab === 'list'}
-          Pantau seluruh siklus SPJ dari DRAFT, ON_TRIP, ARRIVED, hingga CLOSED.
-        {:else}
-          Rincian BBM (HOME/GO), uang dinas crew, biaya jalan, audit OCR, rute GPS, dan cetak A4.
-        {/if}
-      </p>
     </div>
   </div>
 
@@ -1767,7 +1758,6 @@
           class="group relative overflow-hidden rounded-2xl border border-slate-200/80 bg-white p-4 shadow-xs transition hover:-translate-y-0.5 hover:shadow-md dark:border-slate-800 dark:bg-slate-900"
         >
           {#if onTripCount > 0}
-            <BorderBeam size={110} duration={5} />
           {/if}
           <div class="flex items-center justify-between">
             <div>
@@ -3299,7 +3289,14 @@
               type="number"
               min="0"
               required
+              placeholder="0"
               bind:value={formKmDepart}
+              onfocus={(e) => {
+                if (!Number(formKmDepart)) e.currentTarget.value = '';
+              }}
+              onblur={(e) => {
+                if (e.currentTarget.value === '') formKmDepart = 0;
+              }}
               class="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm tabular-nums dark:border-slate-700 dark:bg-slate-800 dark:text-white"
             />
           </div>
@@ -3312,7 +3309,14 @@
               id="spj-est-dist"
               type="number"
               min="0"
+              placeholder="0"
               bind:value={formEstDistanceKm}
+              onfocus={(e) => {
+                if (!Number(formEstDistanceKm)) e.currentTarget.value = '';
+              }}
+              onblur={(e) => {
+                if (e.currentTarget.value === '') formEstDistanceKm = 0;
+              }}
               class="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm tabular-nums dark:border-slate-700 dark:bg-slate-800 dark:text-white"
             />
             {#if formRouteOneWayKm > 0}
@@ -3329,7 +3333,14 @@
               id="spj-est-days"
               type="number"
               min="1"
+              placeholder="1"
               bind:value={formEstDays}
+              onfocus={(e) => {
+                if (!Number(formEstDays)) e.currentTarget.value = '';
+              }}
+              onblur={(e) => {
+                if (e.currentTarget.value === '') formEstDays = 1;
+              }}
               class="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm tabular-nums dark:border-slate-700 dark:bg-slate-800 dark:text-white"
             />
           </div>

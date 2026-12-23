@@ -2,7 +2,6 @@
   import { onMount } from 'svelte';
   import { fade, fly, scale } from 'svelte/transition';
   import { auth } from '#lib/stores/auth.svelte';
-  import BorderBeam from '#lib/components/ui/BorderBeam.svelte';
   import NumberTicker from '#lib/components/ui/NumberTicker.svelte';
   import {
     Users,
@@ -473,7 +472,6 @@
 <div class="space-y-6">
   <!-- Modern Hero Header + Segmented Pill Tabs (Seragam dengan Manajemen User & Role) -->
   <div class="relative overflow-hidden rounded-3xl border border-slate-200/80 bg-white p-6 shadow-sm dark:border-slate-800 dark:bg-slate-900">
-    <BorderBeam size={180} duration={9} />
     <!-- Ambient Decorative Mesh -->
     <div class="pointer-events-none absolute -top-24 -right-20 size-72 rounded-full bg-indigo-500/10 blur-3xl dark:bg-indigo-500/15"></div>
     <div class="pointer-events-none absolute -bottom-24 left-1/3 size-64 rounded-full bg-brand-500/10 blur-3xl dark:bg-brand-500/15"></div>
@@ -573,13 +571,6 @@
         </button>
       </div>
 
-      <p class="hidden text-xs text-slate-400 md:block">
-        {#if activeTab === 'drivers'}
-          Menampilkan direktori lengkap Driver Utama dan Asisten Driver PT. Semesta Jaya Transport.
-        {:else}
-          Standar posisi crew serta status keterhubungan akun login aplikasi Android Driver.
-        {/if}
-      </p>
     </div>
   </div>
 
