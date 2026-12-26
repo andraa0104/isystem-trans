@@ -11,6 +11,7 @@
   import SpjRoutePickerMap, {
     type RouteEstimateResult
   } from '#lib/components/ui/SpjRoutePickerMap.svelte';
+  import SpjPointPickerMap from '#lib/components/ui/SpjPointPickerMap.svelte';
   import {
     FileText,
     Truck,
@@ -1256,8 +1257,8 @@
     raActualDays = calcDaysBetween(spj.departDate, raDate, spj.estDays || 1);
     raAutoAllowances = true;
     raNotes = spj.notes ?? '';
-    raLat = null;
-    raLng = null;
+    raLat = -0.502183;
+    raLng = 117.153801;
     raAccuracy = null;
     raPhotoFile = null;
     raPhotoPreview = '';
@@ -3955,6 +3956,18 @@
                 {arriveLat.toFixed(6)}, {arriveLng.toFixed(6)} {arriveAccuracy ? `(±${arriveAccuracy} m)` : ''}
               </p>
             {/if}
+            <div class="mt-2">
+              <SpjPointPickerMap
+                lat={arriveLat}
+                lng={arriveLng}
+                label="Titik Kedatangan"
+                onPick={(coords) => {
+                  arriveLat = coords.lat;
+                  arriveLng = coords.lng;
+                  arriveAccuracy = null;
+                }}
+              />
+            </div>
           </div>
         </div>
 
@@ -4232,6 +4245,18 @@
               {raLat.toFixed(6)}, {raLng.toFixed(6)} {raAccuracy ? `(±${raAccuracy} m)` : ''}
             </p>
           {/if}
+          <div class="mt-2">
+            <SpjPointPickerMap
+              lat={raLat}
+              lng={raLng}
+              label="Titik Head Office"
+              onPick={(coords) => {
+                raLat = coords.lat;
+                raLng = coords.lng;
+                raAccuracy = null;
+              }}
+            />
+          </div>
         </div>
 
         <div>

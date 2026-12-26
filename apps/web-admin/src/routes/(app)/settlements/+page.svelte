@@ -576,8 +576,22 @@
     else if (item.makanRp > 0) expGroup = 'MAKAN';
     else if (item.uangSakuRp > 0) expGroup = 'UANG_SAKU';
     else expGroup = 'LAIN_LAIN';
-    expOptionKey = expGroup;
-    expDesc = item.description;
+    const matchedOption = EXPENSE_GROUPS.find(
+      (g) =>
+        g.key !== 'LAIN_LAIN' &&
+        item.description.trim().toLowerCase().startsWith(`${g.label.toLowerCase()}:`)
+    );
+    if (matchedOption) {
+      expOptionKey = matchedOption.key;
+      expGroup = matchedOption.code;
+      expDesc = item.description
+        .trim()
+        .slice(matchedOption.label.length + 1)
+        .trim();
+    } else {
+      expOptionKey = expGroup;
+      expDesc = item.description;
+    }
     expReceiptNo = item.receiptNumber ?? '';
     expAmount = item.rowTotalRp;
     expPhotoUrl = item.receiptPhotoUrl ?? '';
@@ -606,6 +620,16 @@
         ? `${API_BASE}/settlements/${activeDetail.id}/expenses/${editingExpenseId}`
         : `${API_BASE}/settlements/${activeDetail.id}/expenses`;
 
+      const rawDesc = expDesc.trim();
+      const optionLabel = activeExpenseOption?.label ?? '';
+      const prefix = `${optionLabel}: `;
+      const finalDescription =
+        expOptionKey !== 'LAIN_LAIN' && optionLabel
+          ? rawDesc.toLowerCase().startsWith(`${optionLabel.toLowerCase()}:`)
+            ? rawDesc
+            : `${prefix}${rawDesc}`
+          : rawDesc;
+
       const res = await fetch(url, {
         method: isEdit ? 'PATCH' : 'POST',
         headers: {
@@ -615,7 +639,7 @@
         body: JSON.stringify({
           expenseDate: expDate,
           expenseGroup: expGroup,
-          description: expDesc.trim(),
+          description: finalDescription,
           receiptNumber: expReceiptNo.trim() || null,
           amountRp: Number(expAmount),
           receiptPhotoUrl: expPhotoUrl.trim() || null
