@@ -1034,8 +1034,8 @@
     departDate = spj.departDate ?? todayIso();
     departTime = nowTimeIso();
     departNotes = spj.notes ?? '';
-    departLat = null;
-    departLng = null;
+    departLat = spj.originLat ?? -0.502183;
+    departLng = spj.originLng ?? 117.153801;
     departAccuracy = null;
     departPhotoFile = null;
     departPhotoPreview = '';
@@ -3751,6 +3751,18 @@
           {:else}
             <p class="mt-1 text-[11px] text-slate-400">Opsional — klik Ambil Koordinat untuk mencatat titik GPS DEPART.</p>
           {/if}
+          <div class="mt-2">
+            <SpjPointPickerMap
+              lat={departLat}
+              lng={departLng}
+              label="Titik Berangkat (Point A)"
+              onPick={(coords) => {
+                departLat = coords.lat;
+                departLng = coords.lng;
+                departAccuracy = null;
+              }}
+            />
+          </div>
         </div>
 
         <div>
