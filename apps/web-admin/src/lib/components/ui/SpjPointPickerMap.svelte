@@ -59,7 +59,7 @@
 
     map = L.map(mapEl, { zoomControl: true }).setView([center.lat, center.lng], 13);
     L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-      attribution: '&copy; OpenStreetMap'
+      attribution: '&copy; OpenStreetMap contributors'
     }).addTo(map);
 
     if (lat !== null && lng !== null) {

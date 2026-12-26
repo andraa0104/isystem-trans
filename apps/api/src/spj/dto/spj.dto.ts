@@ -58,6 +58,26 @@ export class CreateSpjDto {
 
   @IsOptional()
   @Type(() => Number)
+  @IsNumber()
+  originLat?: number | null;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsNumber()
+  originLng?: number | null;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsNumber()
+  destLat?: number | null;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsNumber()
+  destLng?: number | null;
+
+  @IsOptional()
+  @Type(() => Number)
   @IsInt()
   @Min(1)
   estDays?: number;
@@ -136,6 +156,26 @@ export class UpdateSpjDto {
   @IsInt()
   @Min(0)
   estDistanceKm?: number;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsNumber()
+  originLat?: number | null;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsNumber()
+  originLng?: number | null;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsNumber()
+  destLat?: number | null;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsNumber()
+  destLng?: number | null;
 
   @IsOptional()
   @Type(() => Number)

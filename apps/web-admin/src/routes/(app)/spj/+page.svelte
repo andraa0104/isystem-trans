@@ -178,6 +178,10 @@
     departDate: string;
     departTime: string | null;
     estDistanceKm: number;
+    originLat?: number | null;
+    originLng?: number | null;
+    destLat?: number | null;
+    destLng?: number | null;
     estDays: number;
     cashAdvanceRp: number;
     arrivalDate: string | null;
@@ -426,6 +430,10 @@
   let formDepartDate = $state(todayIso());
   let formDepartTime = $state(nowTimeIso());
   let formEstDistanceKm = $state(0);
+  let formOriginLat = $state<number | null>(null);
+  let formOriginLng = $state<number | null>(null);
+  let formDestLat = $state<number | null>(null);
+  let formDestLng = $state<number | null>(null);
   let formRouteOneWayKm = $state(0);
   let formEstDays = $state(1);
   let formCashAdvanceRp = $state(0);
@@ -969,6 +977,10 @@
         departDate: formDepartDate,
         departTime: formDepartTime || nowTimeIso(),
         estDistanceKm: Math.max(0, Math.round(Number(formEstDistanceKm) || 0)),
+        originLat: formOriginLat,
+        originLng: formOriginLng,
+        destLat: formDestLat,
+        destLng: formDestLng,
         estDays: Math.max(1, Math.round(Number(formEstDays) || 1)),
         cashAdvanceRp: Math.max(0, Number(formCashAdvanceRp) || 0),
         notes: formNotes.trim() || undefined
@@ -1111,8 +1123,8 @@
     );
     arriveActualDays = calcDaysBetween(spj.departDate, arriveDate, spj.estDays || 1);
     arriveAutoAllowances = false;
-    arriveLat = null;
-    arriveLng = null;
+    arriveLat = spj.destLat ?? null;
+    arriveLng = spj.destLng ?? null;
     arriveAccuracy = null;
     arriveNotes = spj.notes ?? '';
     arrivePhotoFile = null;
@@ -1257,8 +1269,8 @@
     raActualDays = calcDaysBetween(spj.departDate, raDate, spj.estDays || 1);
     raAutoAllowances = true;
     raNotes = spj.notes ?? '';
-    raLat = -0.502183;
-    raLng = 117.153801;
+    raLat = spj.originLat ?? -0.502183;
+    raLng = spj.originLng ?? 117.153801;
     raAccuracy = null;
     raPhotoFile = null;
     raPhotoPreview = '';
@@ -3399,6 +3411,14 @@
             formRouteOneWayKm = res.oneWayKm;
             if (res.roundTripKm > 0) {
               formEstDistanceKm = res.roundTripKm;
+            }
+            if (res.pointA) {
+              formOriginLat = Number(res.pointA.lat.toFixed(7));
+              formOriginLng = Number(res.pointA.lng.toFixed(7));
+            }
+            if (res.pointB) {
+              formDestLat = Number(res.pointB.lat.toFixed(7));
+              formDestLng = Number(res.pointB.lng.toFixed(7));
             }
           }}
         />

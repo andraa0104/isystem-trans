@@ -162,6 +162,10 @@ export class SpjService {
       departDate: this.formatDateOnly(row.departDate),
       departTime: this.formatTimeFromDate(row.departTime),
       estDistanceKm: row.estDistanceKm ?? 0,
+      originLat: row.originLat !== null && row.originLat !== undefined ? Number(row.originLat) : null,
+      originLng: row.originLng !== null && row.originLng !== undefined ? Number(row.originLng) : null,
+      destLat: row.destLat !== null && row.destLat !== undefined ? Number(row.destLat) : null,
+      destLng: row.destLng !== null && row.destLng !== undefined ? Number(row.destLng) : null,
       estDays: row.estDays ?? 1,
       cashAdvanceRp,
       arrivalDate: this.formatDateOnly(row.arrivalDate),
@@ -524,6 +528,22 @@ export class SpjService {
           departDate: new Date(dto.departDate),
           departTime: this.parseTimeToDate(dto.departTime),
           estDistanceKm: Math.max(0, Math.round(Number(dto.estDistanceKm ?? 0))),
+          originLat:
+            dto.originLat !== undefined && dto.originLat !== null
+              ? Number(dto.originLat)
+              : null,
+          originLng:
+            dto.originLng !== undefined && dto.originLng !== null
+              ? Number(dto.originLng)
+              : null,
+          destLat:
+            dto.destLat !== undefined && dto.destLat !== null
+              ? Number(dto.destLat)
+              : null,
+          destLng:
+            dto.destLng !== undefined && dto.destLng !== null
+              ? Number(dto.destLng)
+              : null,
           estDays: Math.max(1, Math.round(Number(dto.estDays ?? 1))),
           cashAdvanceRp,
           totalFuelRp,
@@ -620,6 +640,10 @@ export class SpjService {
         ...(dto.estDistanceKm !== undefined
           ? { estDistanceKm: Math.max(0, Math.round(Number(dto.estDistanceKm))) }
           : {}),
+        ...(dto.originLat !== undefined ? { originLat: dto.originLat } : {}),
+        ...(dto.originLng !== undefined ? { originLng: dto.originLng } : {}),
+        ...(dto.destLat !== undefined ? { destLat: dto.destLat } : {}),
+        ...(dto.destLng !== undefined ? { destLng: dto.destLng } : {}),
         ...(dto.estDays !== undefined
           ? { estDays: Math.max(1, Math.round(Number(dto.estDays))) }
           : {}),

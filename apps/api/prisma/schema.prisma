@@ -269,6 +269,10 @@ model SpjOrder {
   departDate        DateTime @map("depart_date") @db.Date
   departTime        DateTime @map("depart_time") @db.Time(0)
   estDistanceKm     Int      @default(0) @map("est_distance_km")
+  originLat         Decimal? @map("origin_lat") @db.Decimal(10, 7)
+  originLng         Decimal? @map("origin_lng") @db.Decimal(10, 7)
+  destLat           Decimal? @map("dest_lat") @db.Decimal(10, 7)
+  destLng           Decimal? @map("dest_lng") @db.Decimal(10, 7)
   estDays           Int      @default(1) @map("est_days")
   cashAdvanceRp     Decimal  @default(0.00) @map("cash_advance_rp") @db.Decimal(15, 2)
 
