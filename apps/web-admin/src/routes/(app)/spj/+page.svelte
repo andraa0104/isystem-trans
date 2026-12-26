@@ -1206,8 +1206,8 @@
     rdTime = nowTimeIso();
     rdKm = spj.kmArrival ?? spj.kmDepart;
     rdNotes = spj.notes ?? '';
-    rdLat = null;
-    rdLng = null;
+    rdLat = spj.destLat ?? null;
+    rdLng = spj.destLng ?? null;
     rdAccuracy = null;
     rdError = '';
   }
@@ -4124,6 +4124,18 @@
               {rdLat.toFixed(6)}, {rdLng.toFixed(6)} {rdAccuracy ? `(±${rdAccuracy} m)` : ''}
             </p>
           {/if}
+          <div class="mt-2">
+            <SpjPointPickerMap
+              lat={rdLat}
+              lng={rdLng}
+              label="Titik Berangkat Pulang (Point B)"
+              onPick={(coords) => {
+                rdLat = coords.lat;
+                rdLng = coords.lng;
+                rdAccuracy = null;
+              }}
+            />
+          </div>
         </div>
 
         <div class="flex justify-end gap-2 pt-2">
