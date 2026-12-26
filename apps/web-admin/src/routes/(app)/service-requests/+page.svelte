@@ -1595,7 +1595,13 @@
                 </button>
               {/if}
               {#if d.status === 'PAID' || (d.payments?.length ?? 0) > 0}
-                <button type="button" onclick={() => printDoc('receipt')} class="inline-flex items-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2 text-xs font-semibold text-emerald-700 hover:bg-emerald-100 dark:border-emerald-500/30 dark:bg-emerald-500/15 dark:text-emerald-300">
+                <button
+                  type="button"
+                  disabled={d.customers.length > 1 && !ps.paidNames.has(invoiceCustomer)}
+                  title={d.customers.length > 1 && !ps.paidNames.has(invoiceCustomer) ? 'Customer ini belum lunas' : 'Cetak bukti pembayaran customer terpilih'}
+                  onclick={() => printDoc('receipt')}
+                  class="inline-flex items-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2 text-xs font-semibold text-emerald-700 hover:bg-emerald-100 disabled:cursor-not-allowed disabled:opacity-50 dark:border-emerald-500/30 dark:bg-emerald-500/15 dark:text-emerald-300"
+                >
                   <Printer class="size-3.5" /> Cetak Bukti Pembayaran
                 </button>
                 {#if hasVendorItems && auth.can('service_requests', 'approve') && !activeVendorPayment}
