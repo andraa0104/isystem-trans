@@ -388,6 +388,18 @@
   });
 
   // ---------- Helpers ----------
+  function getPaymentSummary(r: RequestRow) {
+    const total = r.customers.length;
+    const paidNames = new Set((r.payments ?? []).map((p) => p.customerName));
+    const paid = r.customers.filter((c) => paidNames.has(c)).length;
+    const unpaid = Math.max(0, total - paid);
+    const isPartial =
+      total > 1 && unpaid > 0 && (paid > 0 || r.status === 'PAID');
+    const canMarkPaid =
+      r.status === 'INVOICED' || (r.status === 'PAID' && total > 1 && unpaid > 0);
+    return { total, paid, unpaid, isPartial, canMarkPaid, paidNames };
+  }
+
   const fmtRp = (n: number) =>
     new Intl.NumberFormat('id-ID', {
       style: 'currency',
@@ -1478,6 +1490,7 @@
               {:else}
                 {#each filtered as r (r.id)}
                   {@const st = STATUS_META[r.status]}
+                  {@const ps = getPaymentSummary(r)}
                   <tr class="transition-colors hover:bg-slate-50/80 dark:hover:bg-slate-800/40">
                     <td class="border-b border-slate-100 px-5 py-3.5 whitespace-nowrap dark:border-slate-800/80">
                       <button type="button" onclick={() => openDetail(r.id)} class="font-mono text-sm font-bold text-brand-600 hover:underline dark:text-brand-400">{r.requestCode}</button>
@@ -1495,7 +1508,13 @@
                     <td class="border-b border-slate-100 px-4 py-3.5 text-right font-semibold whitespace-nowrap tabular-nums text-slate-900 dark:border-slate-800/80 dark:text-white">{fmtRp(r.totalAmountRp)}</td>
                     <td class="border-b border-slate-100 px-4 py-3.5 text-right whitespace-nowrap tabular-nums text-slate-600 dark:border-slate-800/80 dark:text-slate-300">{fmtRp(r.totalShippingCostRp)}</td>
                     <td class="border-b border-slate-100 px-4 py-3.5 whitespace-nowrap dark:border-slate-800/80">
-                      <span class="inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-semibold {st.badge}"><span class="size-1.5 rounded-full {st.dot}"></span>{st.label}</span>
+                      {#if ps.isPartial}
+                        <span class="inline-flex items-center gap-1.5 rounded-full border border-amber-200 bg-amber-50 px-2.5 py-1 text-xs font-semibold text-amber-800 dark:border-amber-500/30 dark:bg-amber-500/15 dark:text-amber-300">
+                          <span class="size-1.5 rounded-full bg-amber-500"></span>{ps.paid} Lunas, {ps.unpaid} Belum Lunas
+                        </span>
+                      {:else}
+                        <span class="inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-semibold {st.badge}"><span class="size-1.5 rounded-full {st.dot}"></span>{st.label}</span>
+                      {/if}
                     </td>
                     <td class="border-b border-slate-100 px-5 py-3.5 text-right whitespace-nowrap dark:border-slate-800/80">
                       <div class="inline-flex items-center gap-1.5">
@@ -1535,7 +1554,8 @@
       {:else}
         {@const d = activeDetail}
         {@const st = STATUS_META[d.status]}
-        {@const stepIdx = STATUS_ORDER.indexOf(d.status)}
+        {@const ps = getPaymentSummary(d)}
+        {@const stepIdx = ps.isPartial ? 1 : STATUS_ORDER.indexOf(d.status)}
 
         <!-- Action strip -->
         <div class="no-print rounded-3xl border border-slate-200/80 bg-white p-5 shadow-xs dark:border-slate-800 dark:bg-slate-900">
@@ -1546,7 +1566,13 @@
                   <option value={String(item.id)}>{item.requestCode} — {MONTHS[item.periodMonth - 1]} {item.requestYear}</option>
                 {/each}
               </select>
-              <span class="inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-semibold {st.badge}"><span class="size-1.5 rounded-full {st.dot}"></span>{st.label}</span>
+              {#if ps.isPartial}
+                <span class="inline-flex items-center gap-1.5 rounded-full border border-amber-200 bg-amber-50 px-3 py-1 text-xs font-semibold text-amber-800 dark:border-amber-500/30 dark:bg-amber-500/15 dark:text-amber-300">
+                  <span class="size-1.5 rounded-full bg-amber-500"></span>{ps.paid} Lunas, {ps.unpaid} Belum Lunas
+                </span>
+              {:else}
+                <span class="inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-semibold {st.badge}"><span class="size-1.5 rounded-full {st.dot}"></span>{st.label}</span>
+              {/if}
               {#if d.status === 'PAID' && d.paymentNumber}
                 <span class="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 font-mono text-xs font-semibold text-emerald-700 dark:border-emerald-500/30 dark:bg-emerald-500/15 dark:text-emerald-300">
                   <BadgeCheck class="size-3.5" /> No. Bayar: {d.paymentNumber}{#if d.paymentMethod} • {PAYMENT_METHOD_LABEL[d.paymentMethod]}{/if}
@@ -1563,7 +1589,7 @@
                   {#if actionBusy}<LoaderCircle class="size-3.5 animate-spin" />{:else}<Receipt class="size-3.5" />{/if} Terbitkan Invoice
                 </button>
               {/if}
-              {#if d.status === 'INVOICED' && auth.can('service_requests', 'approve')}
+              {#if ps.canMarkPaid && auth.can('service_requests', 'approve')}
                 <button type="button" disabled={actionBusy} onclick={() => openPayModal(d)} class="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 py-2 text-xs font-semibold text-white shadow-sm hover:bg-emerald-700 disabled:opacity-60">
                   {#if actionBusy}<LoaderCircle class="size-3.5 animate-spin" />{:else}<BadgeCheck class="size-3.5" />{/if} Tandai Lunas
                 </button>
@@ -1607,7 +1633,11 @@
             <div class="grow">
               <label for="inv-customer" class="mb-1.5 flex items-center gap-1.5 text-xs font-semibold text-slate-700 dark:text-slate-300"><Users class="size-3.5" /> Invoice untuk Customer</label>
               <select id="inv-customer" bind:value={invoiceCustomer} class="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 focus:border-brand-400 focus:outline-none sm:max-w-md dark:border-slate-700 dark:bg-slate-900 dark:text-white">
-                {#each detailCustomers as c (c)}<option value={c}>{c}</option>{/each}
+                {#each detailCustomers as c (c)}
+                  <option value={c}>
+                    {c}{d.status !== 'DRAFT' && detailCustomers.length > 1 ? (ps.paidNames.has(c) ? ' (Lunas)' : ' (Belum Lunas)') : ''}
+                  </option>
+                {/each}
               </select>
               <p class="mt-1 text-[11px] text-slate-400">{invoiceItems.length} baris • Total {fmtRp(invoiceTotal)}</p>
             </div>
@@ -1896,15 +1926,15 @@
                 <div class="space-y-1.5">
                   <div class="flex gap-2">
                     <span class="w-32 shrink-0 text-slate-500">No. Pembayaran</span>
-                    <span class="font-mono font-bold text-slate-900">: {d.paymentNumber ?? '—'}</span>
+                    <span class="font-mono font-bold text-slate-900">: {receiptPayment?.paymentNumber ?? (d.customers.length <= 1 ? d.paymentNumber : '—') ?? '—'}</span>
                   </div>
                   <div class="flex gap-2">
                     <span class="w-32 shrink-0 text-slate-500">Tanggal Bayar</span>
-                    <span class="font-semibold text-slate-900">: {fmtLongDate(receiptPayment?.paidDate ?? d.paidDate ?? d.requestDate)}</span>
+                    <span class="font-semibold text-slate-900">: {receiptPayment?.paidDate || d.customers.length <= 1 ? fmtLongDate(receiptPayment?.paidDate ?? d.paidDate ?? d.requestDate) : '—'}</span>
                   </div>
                   <div class="flex gap-2">
                     <span class="w-32 shrink-0 text-slate-500">Metode Pembayaran</span>
-                    <span class="font-bold text-slate-900">: {(receiptPayment?.paymentMethod ?? d.paymentMethod) ? PAYMENT_METHOD_LABEL[(receiptPayment?.paymentMethod ?? d.paymentMethod)!] : '—'}</span>
+                    <span class="font-bold text-slate-900">: {receiptPayment?.paymentMethod ? PAYMENT_METHOD_LABEL[receiptPayment.paymentMethod] : d.customers.length <= 1 && d.paymentMethod ? PAYMENT_METHOD_LABEL[d.paymentMethod] : '—'}</span>
                   </div>
                 </div>
                 <div class="space-y-1.5">

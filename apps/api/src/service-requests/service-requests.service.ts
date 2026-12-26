@@ -383,9 +383,16 @@ export class ServiceRequestsService {
       include: { items: { select: { customerName: true } }, payments: true },
     });
     if (!existing) throw new NotFoundException('Data request jasa tidak ditemukan.');
-    if (existing.status !== 'INVOICED') {
+    const allCustomers = Array.from(new Set(existing.items.map((i) => i.customerName)));
+    const paidBeforeSet = new Set(existing.payments.map((p) => p.customerName));
+    const hasUnpaidCustomers = allCustomers.some((c) => !paidBeforeSet.has(c));
+
+    if (
+      existing.status !== 'INVOICED' &&
+      !(existing.status === 'PAID' && allCustomers.length > 1 && hasUnpaidCustomers)
+    ) {
       throw new BadRequestException(
-        'Hanya request jasa berstatus INVOICED yang dapat ditandai lunas.',
+        'Hanya request jasa yang belum lunas penuh yang dapat ditandai lunas.',
       );
     }
     const cleanPaymentNumber = paymentNumber?.trim();
@@ -393,7 +400,6 @@ export class ServiceRequestsService {
       throw new BadRequestException('Nomor pembayaran wajib diisi.');
     }
 
-    const allCustomers = Array.from(new Set(existing.items.map((i) => i.customerName)));
     const targetCustomer = customerName?.trim() || (allCustomers.length === 1 ? allCustomers[0] : '');
     if (allCustomers.length > 1 && !targetCustomer) {
       throw new BadRequestException('Pilih customer yang sudah melakukan pembayaran.');
