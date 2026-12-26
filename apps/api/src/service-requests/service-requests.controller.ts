@@ -17,6 +17,7 @@ import {
   ListQueryDto,
   MarkInvoicedDto,
   MarkPaidDto,
+  PayVendorDto,
   UpdateServiceRequestDto,
 } from './dto/service-request.dto';
 import { ServiceRequestsService } from './service-requests.service';
@@ -87,7 +88,18 @@ export class ServiceRequestsController {
       dto.paymentMethod,
       dto.paidDate,
       req.user!.userId!,
+      dto.customerName,
     );
+  }
+
+  @Post(':id/vendor-payment')
+  async payVendor(
+    @Req() req: AuthReq,
+    @Param('id', ParseIntPipe) id: number,
+    @Body() dto: PayVendorDto,
+  ) {
+    await this.service.verifyPermission(req.user, 'canApprove');
+    return this.service.payVendor(id, dto, req.user!.userId!);
   }
 
   @Delete(':id')

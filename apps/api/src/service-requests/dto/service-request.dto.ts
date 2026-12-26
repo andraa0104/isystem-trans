@@ -110,6 +110,11 @@ export class MarkInvoicedDto {
 }
 
 export class MarkPaidDto {
+  @IsOptional()
+  @IsString()
+  @MaxLength(255)
+  customerName?: string;
+
   @IsString()
   @IsNotEmpty({ message: 'Nomor pembayaran wajib diisi.' })
   @MaxLength(100, { message: 'Nomor pembayaran maksimal 100 karakter.' })
@@ -123,6 +128,46 @@ export class MarkPaidDto {
   @IsOptional()
   @IsDateString()
   paidDate?: string;
+}
+
+export class PayVendorDto {
+  @IsString()
+  @IsNotEmpty({ message: 'Nama rekanan wajib diisi.' })
+  @MaxLength(150)
+  vendorName!: string;
+
+  @IsIn(['CASH', 'TRANSFER'], {
+    message: 'Metode pembayaran harus Cash atau Transfer.',
+  })
+  paymentMethod!: 'CASH' | 'TRANSFER';
+
+  @Type(() => Number)
+  @IsNumber()
+  @Min(0)
+  amountRp!: number;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(100)
+  bankName?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(80)
+  accountNumber?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(150)
+  accountHolder?: string;
+
+  @IsOptional()
+  @IsDateString()
+  paidDate?: string;
+
+  @IsOptional()
+  @IsString()
+  notes?: string;
 }
 
 export class ListQueryDto {

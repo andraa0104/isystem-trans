@@ -40,7 +40,7 @@
   type Status = 'DRAFT' | 'INVOICED' | 'PAID';
   type HistoryAction = 'CREATED' | 'UPDATED' | 'INVOICED' | 'PAID';
   type PaymentMethod = 'CASH' | 'TRANSFER';
-  type PrintMode = 'rekap' | 'invoice' | 'receipt';
+  type PrintMode = 'rekap' | 'invoice' | 'receipt' | 'vendor-receipt';
 
   const PAYMENT_METHOD_LABEL: Record<PaymentMethod, string> = {
     CASH: 'Cash',
@@ -157,6 +157,26 @@
     marginRp: number;
     items: ItemRow[];
     histories?: HistoryRow[];
+    payments?: Array<{
+      id: number;
+      customerName: string;
+      paymentNumber: string;
+      paymentMethod: PaymentMethod;
+      paidDate: string | null;
+      createdAt: string;
+    }>;
+    vendorPayments?: Array<{
+      id: number;
+      vendorName: string;
+      paymentMethod: PaymentMethod;
+      amountRp: number;
+      bankName: string | null;
+      accountNumber: string | null;
+      accountHolder: string | null;
+      paidDate: string | null;
+      notes: string | null;
+      createdAt: string;
+    }>;
   }
 
   const HISTORY_META: Record<
@@ -263,6 +283,20 @@
 
   // Modal tandai lunas
   let payTarget = $state<RequestRow | null>(null);
+  let payCustomer = $state('');
+
+  // Modal Bayar Rekanan / Vendor Perorangan
+  let vendorPayTarget = $state<RequestRow | null>(null);
+  let vpMethod = $state<PaymentMethod>('CASH');
+  let vpAmountRp = $state(0);
+  let vpVendorName = $state('');
+  let vpBankName = $state('');
+  let vpAccountNumber = $state('');
+  let vpAccountHolder = $state('');
+  let vpPaidDate = $state(new Date().toISOString().slice(0, 10));
+  let vpNotes = $state('');
+  let vpError = $state('');
+  let vpSaving = $state(false);
   let payNumber = $state('');
   let payMethod = $state<PaymentMethod>('TRANSFER');
   let payDate = $state(new Date().toISOString().slice(0, 10));
@@ -326,10 +360,28 @@
   const invoicePphPercent = $derived(Number(activeDetail?.pphPercent ?? 0));
   const invoicePphAmount = $derived(Math.round(invoiceTotal * (invoicePphPercent / 100)));
   const invoiceGrandTotal = $derived(invoiceTotal + invoicePphAmount);
-  const receiptSubtotal = $derived(Number(activeDetail?.totalAmountRp ?? 0));
+  const receiptPayment = $derived(
+    activeDetail?.payments?.find((p) => p.customerName === invoiceCustomer) ?? null
+  );
+  const receiptItems = $derived(
+    activeDetail
+      ? activeDetail.items.filter(
+          (i) => activeDetail.customers.length <= 1 || !invoiceCustomer || i.customerName === invoiceCustomer
+        )
+      : []
+  );
+  const receiptSubtotal = $derived(receiptItems.reduce((s, i) => s + i.amountRp, 0));
   const receiptPphPercent = $derived(Number(activeDetail?.pphPercent ?? 0));
   const receiptPphAmount = $derived(Math.round(receiptSubtotal * (receiptPphPercent / 100)));
   const receiptGrandTotal = $derived(receiptSubtotal + receiptPphAmount);
+
+  const vendorItems = $derived(
+    (activeDetail?.items ?? []).filter(
+      (i) => !i.vehicleId && (i.plateNumber?.startsWith('Unit Lainnya') ?? false)
+    )
+  );
+  const hasVendorItems = $derived(vendorItems.length > 0);
+  const activeVendorPayment = $derived(activeDetail?.vendorPayments?.[0] ?? null);
   const invoiceSuffix = $derived.by(() => {
     const idx = detailCustomers.indexOf(invoiceCustomer);
     return idx >= 0 && detailCustomers.length > 1 ? `-${idx + 1}` : '';
@@ -1051,7 +1103,10 @@
 
   function openPayModal(r: RequestRow) {
     payTarget = r;
-    payNumber = r.paymentNumber ?? '';
+    const paidSet = new Set((r.payments ?? []).map((p) => p.customerName));
+    const firstUnpaid = r.customers.find((c) => !paidSet.has(c)) ?? '';
+    payCustomer = r.customers.length === 1 ? r.customers[0] : firstUnpaid;
+    payNumber = r.customers.length === 1 ? (r.paymentNumber ?? '') : '';
     payMethod = r.paymentMethod ?? 'TRANSFER';
     payDate = new Date().toISOString().slice(0, 10);
     payError = '';
@@ -1060,6 +1115,10 @@
   async function submitMarkPaid(e: SubmitEvent) {
     e.preventDefault();
     if (!payTarget) return;
+    if (payTarget.customers.length > 1 && !payCustomer) {
+      payError = 'Pilih customer yang sudah membayar terlebih dahulu.';
+      return;
+    }
     const trimmed = payNumber.trim();
     if (!trimmed) {
       payError = 'Nomor pembayaran wajib diisi.';
@@ -1072,23 +1131,90 @@
       const updated = await api<RequestRow>(`/service-requests/${payTarget.id}/mark-paid`, {
         method: 'POST',
         body: JSON.stringify({
+          customerName: payCustomer || undefined,
           paymentNumber: trimmed,
           paymentMethod: payMethod,
           paidDate: payDate || undefined
         })
       });
       activeDetail = updated;
+      if (payCustomer) invoiceCustomer = payCustomer;
       payTarget = null;
+      payCustomer = '';
       payNumber = '';
       await loadAll();
-      const methodLabel = updated.paymentMethod ? PAYMENT_METHOD_LABEL[updated.paymentMethod] : '';
+      const methodLabel = PAYMENT_METHOD_LABEL[payMethod];
       showToast(
-        `${updated.invoiceNumber ?? updated.requestCode} ditandai lunas (${updated.paymentNumber}${methodLabel ? ` • ${methodLabel}` : ''}).`
+        `${payCustomer ? `${payCustomer} — ` : ''}${updated.invoiceNumber ?? updated.requestCode} ditandai lunas (${trimmed} • ${methodLabel}).`
       );
     } catch (err) {
       payError = err instanceof Error ? err.message : 'Gagal menandai lunas.';
     } finally {
       paying = false;
+      actionBusy = false;
+    }
+  }
+
+  function openVendorPayModal(r: RequestRow) {
+    vendorPayTarget = r;
+    const vItems = r.items.filter(
+      (i) => !i.vehicleId && (i.plateNumber?.startsWith('Unit Lainnya') ?? false)
+    );
+    const totalOngkir = vItems.reduce((sum, i) => sum + (Number(i.shippingCostRp) || 0), 0);
+    vpAmountRp = totalOngkir > 0 ? totalOngkir : r.totalShippingCostRp;
+    vpMethod = 'CASH';
+    vpVendorName = '';
+    vpBankName = '';
+    vpAccountNumber = '';
+    vpAccountHolder = '';
+    vpPaidDate = new Date().toISOString().slice(0, 10);
+    vpNotes = '';
+    vpError = '';
+  }
+
+  async function submitVendorPay(e: SubmitEvent) {
+    e.preventDefault();
+    if (!vendorPayTarget) return;
+    if (!vpVendorName.trim()) {
+      vpError = 'Nama rekanan wajib diisi.';
+      return;
+    }
+    if (vpMethod === 'TRANSFER') {
+      if (!vpBankName.trim() || !vpAccountNumber.trim() || !vpAccountHolder.trim()) {
+        vpError = 'Nama bank, nomor rekening, dan atas nama wajib diisi untuk metode Transfer.';
+        return;
+      }
+    }
+    vpError = '';
+    vpSaving = true;
+    actionBusy = true;
+    try {
+      const updated = await api<RequestRow>(
+        `/service-requests/${vendorPayTarget.id}/vendor-payment`,
+        {
+          method: 'POST',
+          body: JSON.stringify({
+            vendorName: vpVendorName.trim(),
+            paymentMethod: vpMethod,
+            amountRp: Number(vpAmountRp) || 0,
+            bankName: vpMethod === 'TRANSFER' ? vpBankName.trim() : undefined,
+            accountNumber: vpMethod === 'TRANSFER' ? vpAccountNumber.trim() : undefined,
+            accountHolder: vpMethod === 'TRANSFER' ? vpAccountHolder.trim() : undefined,
+            paidDate: vpPaidDate || undefined,
+            notes: vpNotes.trim() || undefined
+          })
+        }
+      );
+      activeDetail = updated;
+      vendorPayTarget = null;
+      await loadAll();
+      showToast(
+        `Pembayaran ke rekanan ${vpVendorName.trim()} (${PAYMENT_METHOD_LABEL[vpMethod]}) berhasil dicatat.`
+      );
+    } catch (err) {
+      vpError = err instanceof Error ? err.message : 'Gagal menyimpan pembayaran rekanan.';
+    } finally {
+      vpSaving = false;
       actionBusy = false;
     }
   }
@@ -1442,10 +1568,20 @@
                   {#if actionBusy}<LoaderCircle class="size-3.5 animate-spin" />{:else}<BadgeCheck class="size-3.5" />{/if} Tandai Lunas
                 </button>
               {/if}
-              {#if d.status === 'PAID'}
+              {#if d.status === 'PAID' || (d.payments?.length ?? 0) > 0}
                 <button type="button" onclick={() => printDoc('receipt')} class="inline-flex items-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2 text-xs font-semibold text-emerald-700 hover:bg-emerald-100 dark:border-emerald-500/30 dark:bg-emerald-500/15 dark:text-emerald-300">
                   <Printer class="size-3.5" /> Cetak Bukti Pembayaran
                 </button>
+                {#if hasVendorItems && auth.can('service_requests', 'approve') && !activeVendorPayment}
+                  <button type="button" disabled={actionBusy} onclick={() => openVendorPayModal(d)} class="inline-flex items-center gap-1.5 rounded-xl bg-amber-600 px-3.5 py-2 text-xs font-semibold text-white shadow-sm hover:bg-amber-700 disabled:opacity-60">
+                    <Wallet class="size-3.5" /> Bayar Rekanan
+                  </button>
+                {/if}
+                {#if activeVendorPayment}
+                  <button type="button" onclick={() => printDoc('vendor-receipt')} class="inline-flex items-center gap-1.5 rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2 text-xs font-semibold text-amber-800 hover:bg-amber-100 dark:border-amber-500/30 dark:bg-amber-500/15 dark:text-amber-300">
+                    <Printer class="size-3.5" /> Bukti Bayar Rekanan
+                  </button>
+                {/if}
               {/if}
               <button type="button" onclick={() => printDoc('rekap')} class="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"><Printer class="size-3.5 text-brand-600" /> Cetak Rekap</button>
             </div>
@@ -1611,8 +1747,8 @@
         </div>
 
         <!-- ============ AREA CETAK (hanya tampil saat print) ============ -->
-        <div class="hidden text-black print:block {printMode === 'rekap' ? 'print-rekap' : printMode === 'receipt' ? 'print-receipt' : 'print-invoice'}">
-          {#if printMode !== 'receipt'}
+        <div class="hidden text-black print:block {printMode === 'rekap' ? 'print-rekap' : printMode === 'receipt' || printMode === 'vendor-receipt' ? 'print-receipt' : 'print-invoice'}">
+          {#if printMode !== 'receipt' && printMode !== 'vendor-receipt'}
             <div class="border-b-2 border-black pb-2">
               <h1 class="text-base font-extrabold tracking-wide uppercase">{COMPANY.name}</h1>
               <p class="text-[11px]">{COMPANY.address}</p>
@@ -1735,7 +1871,7 @@
               <div></div>
               <div><p>Samarinda, {fmtLongDate(d.invoiceDate ?? d.requestDate)}</p><p>Hormat kami,</p><div class="h-16"></div><p class="font-bold underline">{COMPANY.name}</p></div>
             </div>
-          {:else}
+          {:else if printMode === 'receipt'}
             <!-- BUKTI PEMBAYARAN / OFFICIAL RECEIPT -->
             <div class="flex w-full flex-col bg-white text-slate-900 print:m-0 print:min-h-[250mm] print:rounded-none print:border-0 print:p-0">
               <!-- Kop Surat & Judul -->
@@ -1764,11 +1900,11 @@
                   </div>
                   <div class="flex gap-2">
                     <span class="w-32 shrink-0 text-slate-500">Tanggal Bayar</span>
-                    <span class="font-semibold text-slate-900">: {fmtLongDate(d.paidDate ?? d.requestDate)}</span>
+                    <span class="font-semibold text-slate-900">: {fmtLongDate(receiptPayment?.paidDate ?? d.paidDate ?? d.requestDate)}</span>
                   </div>
                   <div class="flex gap-2">
                     <span class="w-32 shrink-0 text-slate-500">Metode Pembayaran</span>
-                    <span class="font-bold text-slate-900">: {d.paymentMethod ? PAYMENT_METHOD_LABEL[d.paymentMethod] : '—'}</span>
+                    <span class="font-bold text-slate-900">: {(receiptPayment?.paymentMethod ?? d.paymentMethod) ? PAYMENT_METHOD_LABEL[(receiptPayment?.paymentMethod ?? d.paymentMethod)!] : '—'}</span>
                   </div>
                 </div>
                 <div class="space-y-1.5">
@@ -1791,7 +1927,7 @@
               <div class="mt-4 space-y-2.5 text-[11px]">
                 <div class="flex items-start border-b border-dashed border-slate-300 pb-2">
                   <span class="w-40 shrink-0 font-semibold text-slate-600">Telah diterima dari</span>
-                  <span class="grow font-bold text-slate-900 uppercase">: {d.customers.join(', ')}</span>
+                  <span class="grow font-bold text-slate-900 uppercase">: {d.customers.length > 1 && invoiceCustomer ? invoiceCustomer : d.customers.join(', ')}</span>
                 </div>
                 <div class="flex items-start border-b border-dashed border-slate-300 pb-2">
                   <span class="w-40 shrink-0 font-semibold text-slate-600">Uang sejumlah</span>
@@ -1818,7 +1954,7 @@
                     </tr>
                   </thead>
                   <tbody>
-                    {#each d.items as it, i (it.id)}
+                    {#each receiptItems as it, i (it.id)}
                       <tr class="align-top">
                         <td class="border border-slate-400 px-1.5 py-1 text-center">{i + 1}</td>
                         <td class="border border-slate-400 px-1.5 py-1 whitespace-nowrap">{fmtDate(it.departDate)}</td>
@@ -1879,6 +2015,136 @@
               <!-- Footer Dokumen -->
               <div class="mt-auto flex items-center justify-between border-t border-slate-200 pt-2 text-[8.5px] text-slate-400">
                 <span>Dokumen ini merupakan bukti pembayaran resmi yang sah dari {COMPANY.name}.</span>
+                <span class="font-mono">Dicetak: {fmtDateTime(new Date().toISOString())}</span>
+              </div>
+            </div>
+          {:else if printMode === 'vendor-receipt' && activeVendorPayment}
+            <!-- BUKTI PEMBAYARAN REKANAN / VENDOR PERORANGAN -->
+            <div class="flex w-full flex-col bg-white text-slate-900 print:m-0 print:min-h-[250mm] print:rounded-none print:border-0 print:p-0">
+              <div class="flex items-start justify-between border-b-2 border-slate-900 pb-4">
+                <div>
+                  <h1 class="text-base font-black tracking-wide text-slate-900 uppercase">{COMPANY.name}</h1>
+                  <p class="mt-0.5 text-[10.5px] font-medium text-slate-600">Jasa Transportasi &amp; Logistik</p>
+                  <p class="mt-1 text-[10px] text-slate-600">{COMPANY.address}</p>
+                  <p class="text-[10px] text-slate-600">{COMPANY.phone}</p>
+                </div>
+                <div class="text-right">
+                  <p class="text-base font-black tracking-wider text-slate-900 uppercase">Bukti Pembayaran Rekanan</p>
+                  <p class="mt-0.5 text-[10px] font-semibold text-slate-500">Vendor / Rekanan Perorangan</p>
+                  <p class="mt-1.5 inline-block rounded border border-emerald-700 bg-emerald-50 px-2.5 py-0.5 text-[10px] font-extrabold tracking-widest text-emerald-800 uppercase">
+                    DIBAYARKAN
+                  </p>
+                </div>
+              </div>
+
+              <div class="mt-4 grid grid-cols-2 gap-4 rounded border border-slate-200 bg-slate-50/70 p-3 text-[10.5px]">
+                <div class="space-y-1.5">
+                  <div class="flex gap-2">
+                    <span class="w-32 shrink-0 text-slate-500">Tanggal Bayar</span>
+                    <span class="font-semibold text-slate-900">: {fmtLongDate(activeVendorPayment.paidDate ?? d.requestDate)}</span>
+                  </div>
+                  <div class="flex gap-2">
+                    <span class="w-32 shrink-0 text-slate-500">Metode Pembayaran</span>
+                    <span class="font-bold text-slate-900">: {PAYMENT_METHOD_LABEL[activeVendorPayment.paymentMethod]}</span>
+                  </div>
+                  <div class="flex gap-2">
+                    <span class="w-32 shrink-0 text-slate-500">Ref. Rekap</span>
+                    <span class="font-mono font-semibold text-slate-900">: {d.requestCode}</span>
+                  </div>
+                </div>
+                <div class="space-y-1.5">
+                  <div class="flex gap-2">
+                    <span class="w-32 shrink-0 text-slate-500">Nama Rekanan</span>
+                    <span class="font-bold text-slate-900 uppercase">: {activeVendorPayment.vendorName}</span>
+                  </div>
+                  {#if activeVendorPayment.paymentMethod === 'TRANSFER'}
+                    <div class="flex gap-2">
+                      <span class="w-32 shrink-0 text-slate-500">Bank / Rekening</span>
+                      <span class="font-mono font-semibold text-slate-900">: {activeVendorPayment.bankName} — {activeVendorPayment.accountNumber}</span>
+                    </div>
+                    <div class="flex gap-2">
+                      <span class="w-32 shrink-0 text-slate-500">Atas Nama</span>
+                      <span class="font-semibold text-slate-900">: {activeVendorPayment.accountHolder}</span>
+                    </div>
+                  {/if}
+                </div>
+              </div>
+
+              <div class="mt-4 space-y-2.5 text-[11px]">
+                <div class="flex items-start border-b border-dashed border-slate-300 pb-2">
+                  <span class="w-40 shrink-0 font-semibold text-slate-600">Dibayarkan kepada</span>
+                  <span class="grow font-bold text-slate-900 uppercase">: {activeVendorPayment.vendorName}</span>
+                </div>
+                <div class="flex items-start border-b border-dashed border-slate-300 pb-2">
+                  <span class="w-40 shrink-0 font-semibold text-slate-600">Uang sejumlah</span>
+                  <span class="grow font-semibold italic text-slate-800">: {terbilang(activeVendorPayment.amountRp)}</span>
+                </div>
+                <div class="flex items-center justify-between rounded border border-slate-900 bg-slate-900/5 px-4 py-2.5">
+                  <span class="text-[11px] font-bold tracking-wider text-slate-700 uppercase">Total Ongkir Dibayarkan</span>
+                  <span class="font-mono text-lg font-black text-slate-900">{fmtRp(activeVendorPayment.amountRp)}</span>
+                </div>
+              </div>
+
+              <div class="mt-4">
+                <p class="mb-1.5 text-[10px] font-bold tracking-wider text-slate-600 uppercase">Rincian Pengiriman Rekanan:</p>
+                <table class="w-full border-collapse border border-slate-400 text-[9.5px]">
+                  <thead>
+                    <tr class="bg-slate-100 text-slate-800">
+                      <th class="border border-slate-400 px-1.5 py-1 text-center">No</th>
+                      <th class="border border-slate-400 px-1.5 py-1 text-left">Tanggal</th>
+                      <th class="border border-slate-400 px-1.5 py-1 text-left">Unit / Kendaraan</th>
+                      <th class="border border-slate-400 px-1.5 py-1 text-left">Tujuan / Referensi</th>
+                      <th class="border border-slate-400 px-1.5 py-1 text-right">Qty</th>
+                      <th class="border border-slate-400 px-1.5 py-1 text-right">Ongkir</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {#each vendorItems as it, i (it.id)}
+                      <tr class="align-top">
+                        <td class="border border-slate-400 px-1.5 py-1 text-center">{i + 1}</td>
+                        <td class="border border-slate-400 px-1.5 py-1 whitespace-nowrap">{fmtDate(it.departDate)}</td>
+                        <td class="border border-slate-400 px-1.5 py-1 whitespace-nowrap">{it.plateNumber ?? 'Unit Lainnya'}</td>
+                        <td class="border border-slate-400 px-1.5 py-1">
+                          <p class="font-semibold">{it.destination}</p>
+                          {#if it.reference}<div class="reference-content text-[9px] text-slate-600">{@html sanitizeReferenceHtml(it.reference)}</div>{/if}
+                        </td>
+                        <td class="border border-slate-400 px-1.5 py-1 text-right whitespace-nowrap">{fmtNum(it.qty)} {it.unit}</td>
+                        <td class="border border-slate-400 px-1.5 py-1 text-right whitespace-nowrap font-semibold">{fmtRp(it.shippingCostRp)}</td>
+                      </tr>
+                    {/each}
+                  </tbody>
+                  <tfoot>
+                    <tr class="bg-slate-100 font-bold">
+                      <td colspan="5" class="border border-slate-400 px-1.5 py-1.5 text-right uppercase">Total Ongkir Dibayarkan</td>
+                      <td class="border border-slate-400 px-1.5 py-1.5 text-right whitespace-nowrap">{fmtRp(activeVendorPayment.amountRp)}</td>
+                    </tr>
+                  </tfoot>
+                </table>
+              </div>
+
+              {#if activeVendorPayment.notes}
+                <div class="mt-3 rounded border border-slate-200 bg-slate-50 px-3 py-2 text-[9.5px] text-slate-700">
+                  <span class="font-bold">Catatan:</span> {activeVendorPayment.notes}
+                </div>
+              {/if}
+
+              <div class="mt-8 grid grid-cols-2 gap-8 text-center text-[10.5px]">
+                <div>
+                  <p class="text-slate-600">Samarinda, {fmtLongDate(activeVendorPayment.paidDate ?? d.requestDate)}</p>
+                  <p class="font-semibold text-slate-800">Dibayarkan oleh, {COMPANY.name}</p>
+                  <div class="h-16"></div>
+                  <p class="mx-auto w-48 border-t border-slate-800 pt-1 font-bold text-slate-900">{auth.user?.name ?? COMPANY.name}</p>
+                </div>
+                <div>
+                  <p class="text-slate-600">Diterima oleh,</p>
+                  <p class="font-semibold text-slate-800">Rekanan / Vendor</p>
+                  <div class="h-16"></div>
+                  <p class="mx-auto w-48 border-t border-slate-800 pt-1 font-bold text-slate-900">{activeVendorPayment.vendorName}</p>
+                </div>
+              </div>
+
+              <div class="mt-auto flex items-center justify-between border-t border-slate-200 pt-2 text-[8.5px] text-slate-400">
+                <span>Dokumen ini merupakan bukti pembayaran ongkir rekanan yang sah dari {COMPANY.name}.</span>
                 <span class="font-mono">Dicetak: {fmtDateTime(new Date().toISOString())}</span>
               </div>
             </div>
@@ -2186,6 +2452,28 @@
           </div>
         {/if}
 
+        {#if payTarget.customers.length > 1}
+          <div>
+            <label for="pay-customer" class="mb-1.5 block text-xs font-semibold text-slate-700 dark:text-slate-300">
+              Pilih Customer <span class="text-red-500">*</span>
+            </label>
+            <select
+              id="pay-customer"
+              bind:value={payCustomer}
+              required
+              class="w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-sm text-slate-900 focus:border-emerald-500 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-white dark:focus:bg-slate-900"
+            >
+              <option value="">-- Pilih customer yang sudah bayar --</option>
+              {#each payTarget.customers as cust (cust)}
+                {@const isPaid = (payTarget.payments ?? []).some((p) => p.customerName === cust)}
+                <option value={cust} disabled={isPaid}>
+                  {cust}{isPaid ? ' (Sudah Lunas)' : ''}
+                </option>
+              {/each}
+            </select>
+          </div>
+        {/if}
+
         <div>
           <label for="payment-number" class="mb-1.5 block text-xs font-semibold text-slate-700 dark:text-slate-300">
             Nomor Pembayaran <span class="text-red-500">*</span>
@@ -2255,6 +2543,155 @@
         <button type="submit" disabled={paying} class="inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-5 py-2 text-sm font-semibold text-white shadow-sm hover:bg-emerald-700 disabled:opacity-60">
           {#if paying}<LoaderCircle class="size-4 animate-spin" />{:else}<BadgeCheck class="size-4" />{/if}
           Simpan Pelunasan
+        </button>
+      </div>
+    </form>
+  </div>
+{/if}
+
+<!-- ============ MODAL BAYAR REKANAN / VENDOR ============ -->
+{#if vendorPayTarget}
+  <div transition:fade={{ duration: 150 }} class="no-print fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-sm" role="dialog" aria-modal="true" aria-label="Pembayaran ke Rekanan / Vendor">
+    <form onsubmit={submitVendorPay} transition:scale={{ start: 0.96, duration: 160 }} class="w-full max-w-md overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-2xl dark:border-slate-800 dark:bg-slate-900">
+      <div class="flex items-start justify-between border-b border-slate-100 px-6 py-4 dark:border-slate-800">
+        <div class="flex items-start gap-3">
+          <div class="flex size-11 shrink-0 items-center justify-center rounded-2xl bg-amber-50 text-amber-600 dark:bg-amber-500/15 dark:text-amber-400">
+            <Wallet class="size-5" />
+          </div>
+          <div>
+            <h3 class="text-base font-bold text-slate-900 dark:text-white">Bayar Rekanan / Vendor</h3>
+            <p class="mt-0.5 font-mono text-xs font-semibold text-slate-500 dark:text-slate-400">{vendorPayTarget.requestCode}</p>
+          </div>
+        </div>
+        <button type="button" disabled={vpSaving} onclick={() => (vendorPayTarget = null)} class="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-600 dark:hover:bg-slate-800" aria-label="Tutup modal">
+          <X class="size-4" />
+        </button>
+      </div>
+
+      <div class="max-h-[72vh] space-y-4 overflow-y-auto px-6 py-5">
+        <div class="rounded-2xl border border-amber-200/70 bg-amber-50/70 px-4 py-3 dark:border-amber-500/20 dark:bg-amber-500/10">
+          <p class="text-[11px] font-semibold text-amber-700 dark:text-amber-300">Total Ongkir (Otomatis)</p>
+          <p class="mt-0.5 text-lg font-bold tabular-nums text-amber-800 dark:text-amber-200">{fmtRp(vpAmountRp)}</p>
+        </div>
+
+        {#if vpError}
+          <div class="flex items-center gap-2 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs font-medium text-red-700 dark:border-red-500/30 dark:bg-red-500/10 dark:text-red-300">
+            <TriangleAlert class="size-3.5 shrink-0" />
+            <span>{vpError}</span>
+          </div>
+        {/if}
+
+        <div>
+          <p class="mb-1.5 text-xs font-semibold text-slate-700 dark:text-slate-300">
+            Metode Pembayaran <span class="text-red-500">*</span>
+          </p>
+          <div class="grid grid-cols-2 gap-2">
+            <button
+              type="button"
+              onclick={() => (vpMethod = 'CASH')}
+              class="rounded-xl border px-3 py-2.5 text-sm font-semibold transition {vpMethod === 'CASH' ? 'border-amber-500 bg-amber-50 text-amber-800 dark:bg-amber-500/20 dark:text-amber-200' : 'border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300'}"
+            >
+              Cash
+            </button>
+            <button
+              type="button"
+              onclick={() => (vpMethod = 'TRANSFER')}
+              class="rounded-xl border px-3 py-2.5 text-sm font-semibold transition {vpMethod === 'TRANSFER' ? 'border-amber-500 bg-amber-50 text-amber-800 dark:bg-amber-500/20 dark:text-amber-200' : 'border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300'}"
+            >
+              Transfer
+            </button>
+          </div>
+        </div>
+
+        <div>
+          <label for="vp-vendor-name" class="mb-1.5 block text-xs font-semibold text-slate-700 dark:text-slate-300">
+            Nama Rekanan <span class="text-red-500">*</span>
+          </label>
+          <input
+            id="vp-vendor-name"
+            type="text"
+            required
+            placeholder="Nama rekanan / vendor perorangan"
+            bind:value={vpVendorName}
+            class="w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-sm text-slate-900 focus:border-amber-500 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+          />
+        </div>
+
+        {#if vpMethod === 'TRANSFER'}
+          <div>
+            <label for="vp-bank" class="mb-1.5 block text-xs font-semibold text-slate-700 dark:text-slate-300">
+              Nama Bank <span class="text-red-500">*</span>
+            </label>
+            <input
+              id="vp-bank"
+              type="text"
+              required
+              placeholder="Contoh: BCA / BRI / Mandiri"
+              bind:value={vpBankName}
+              class="w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-sm text-slate-900 focus:border-amber-500 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+            />
+          </div>
+          <div>
+            <label for="vp-rekening" class="mb-1.5 block text-xs font-semibold text-slate-700 dark:text-slate-300">
+              Nomor Rekening <span class="text-red-500">*</span>
+            </label>
+            <input
+              id="vp-rekening"
+              type="text"
+              required
+              placeholder="Nomor rekening tujuan"
+              bind:value={vpAccountNumber}
+              class="w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 font-mono text-sm text-slate-900 focus:border-amber-500 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+            />
+          </div>
+          <div>
+            <label for="vp-atas-nama" class="mb-1.5 block text-xs font-semibold text-slate-700 dark:text-slate-300">
+              Atas Nama <span class="text-red-500">*</span>
+            </label>
+            <input
+              id="vp-atas-nama"
+              type="text"
+              required
+              placeholder="Nama pemilik rekening"
+              bind:value={vpAccountHolder}
+              class="w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-sm text-slate-900 focus:border-amber-500 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+            />
+          </div>
+        {/if}
+
+        <div>
+          <label for="vp-date" class="mb-1.5 block text-xs font-semibold text-slate-700 dark:text-slate-300">
+            Tanggal Bayar
+          </label>
+          <input
+            id="vp-date"
+            type="date"
+            bind:value={vpPaidDate}
+            class="w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-sm text-slate-900 focus:border-amber-500 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+          />
+        </div>
+
+        <div>
+          <label for="vp-notes" class="mb-1.5 block text-xs font-semibold text-slate-700 dark:text-slate-300">
+            Catatan (Opsional)
+          </label>
+          <input
+            id="vp-notes"
+            type="text"
+            placeholder="Catatan tambahan pembayaran"
+            bind:value={vpNotes}
+            class="w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-sm text-slate-900 focus:border-amber-500 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+          />
+        </div>
+      </div>
+
+      <div class="flex justify-end gap-2 border-t border-slate-100 bg-slate-50/70 px-6 py-4 dark:border-slate-800 dark:bg-slate-900/60">
+        <button type="button" disabled={vpSaving} onclick={() => (vendorPayTarget = null)} class="rounded-xl border border-slate-200 bg-white px-4 py-2 text-sm font-semibold text-slate-600 hover:bg-slate-50 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300">
+          Batal
+        </button>
+        <button type="submit" disabled={vpSaving} class="inline-flex items-center gap-2 rounded-xl bg-amber-600 px-5 py-2 text-sm font-semibold text-white shadow-sm hover:bg-amber-700 disabled:opacity-60">
+          {#if vpSaving}<LoaderCircle class="size-4 animate-spin" />{:else}<Wallet class="size-4" />{/if}
+          Simpan Pembayaran
         </button>
       </div>
     </form>

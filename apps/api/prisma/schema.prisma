@@ -491,8 +491,10 @@ model ServiceRequest {
   updatedAt     DateTime             @updatedAt @map("updated_at") @db.Timestamp(0)
 
   creator   User                    @relation(fields: [createdBy], references: [id])
-  items     ServiceRequestItem[]
-  histories ServiceRequestHistory[]
+  items          ServiceRequestItem[]
+  histories      ServiceRequestHistory[]
+  payments       ServiceRequestPayment[]
+  vendorPayments ServiceRequestVendorPayment[]
 
   @@unique([requestYear, requestNumber], map: "uq_service_request_year_number")
   @@index([status], map: "idx_service_request_status")
@@ -513,6 +515,41 @@ model ServiceRequestHistory {
 
   @@index([requestId, createdAt], map: "idx_srh_request_time")
   @@map("service_request_histories")
+}
+
+model ServiceRequestPayment {
+  id            Int                         @id @default(autoincrement())
+  requestId     Int                         @map("request_id")
+  customerName  String                      @map("customer_name") @db.VarChar(255)
+  paymentNumber String                      @map("payment_number") @db.VarChar(100)
+  paymentMethod ServiceRequestPaymentMethod @map("payment_method")
+  paidDate      DateTime                    @map("paid_date") @db.Date
+  createdAt     DateTime                    @default(now()) @map("created_at") @db.Timestamp(0)
+
+  request ServiceRequest @relation(fields: [requestId], references: [id], onDelete: Cascade)
+
+  @@unique([requestId, customerName], map: "uq_srp_request_customer")
+  @@index([requestId], map: "idx_srp_request")
+  @@map("service_request_payments")
+}
+
+model ServiceRequestVendorPayment {
+  id            Int                         @id @default(autoincrement())
+  requestId     Int                         @map("request_id")
+  vendorName    String                      @map("vendor_name") @db.VarChar(150)
+  paymentMethod ServiceRequestPaymentMethod @map("payment_method")
+  amountRp      Decimal                     @default(0.00) @map("amount_rp") @db.Decimal(15, 2)
+  bankName      String?                     @map("bank_name") @db.VarChar(100)
+  accountNumber String?                     @map("account_number") @db.VarChar(80)
+  accountHolder String?                     @map("account_holder") @db.VarChar(150)
+  paidDate      DateTime                    @map("paid_date") @db.Date
+  notes         String?                     @db.Text
+  createdAt     DateTime                    @default(now()) @map("created_at") @db.Timestamp(0)
+
+  request ServiceRequest @relation(fields: [requestId], references: [id], onDelete: Cascade)
+
+  @@index([requestId], map: "idx_srvp_request")
+  @@map("service_request_vendor_payments")
 }
 
 model ServiceRequestItem {

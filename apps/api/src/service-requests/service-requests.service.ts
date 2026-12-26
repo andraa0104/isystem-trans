@@ -8,6 +8,7 @@ import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import {
   CreateServiceRequestDto,
+  PayVendorDto,
   ServiceRequestItemDto,
   UpdateServiceRequestDto,
 } from './dto/service-request.dto';
@@ -26,6 +27,12 @@ const REQUEST_INCLUDE = {
     include: {
       actor: { select: { id: true, name: true, username: true } },
     },
+  },
+  payments: {
+    orderBy: { paidDate: 'desc' as const },
+  },
+  vendorPayments: {
+    orderBy: { createdAt: 'desc' as const },
   },
 } satisfies Prisma.ServiceRequestInclude;
 
@@ -124,6 +131,26 @@ export class ServiceRequestsService {
         referenceNumber: h.referenceNumber,
         actor: h.actor,
         createdAt: h.createdAt,
+      })),
+      payments: (row.payments ?? []).map((p) => ({
+        id: p.id,
+        customerName: p.customerName,
+        paymentNumber: p.paymentNumber,
+        paymentMethod: p.paymentMethod,
+        paidDate: this.dateOnly(p.paidDate),
+        createdAt: p.createdAt,
+      })),
+      vendorPayments: (row.vendorPayments ?? []).map((vp) => ({
+        id: vp.id,
+        vendorName: vp.vendorName,
+        paymentMethod: vp.paymentMethod,
+        amountRp: Number(vp.amountRp),
+        bankName: vp.bankName,
+        accountNumber: vp.accountNumber,
+        accountHolder: vp.accountHolder,
+        paidDate: this.dateOnly(vp.paidDate),
+        notes: vp.notes,
+        createdAt: vp.createdAt,
       })),
     };
   }
@@ -349,8 +376,12 @@ export class ServiceRequestsService {
     paymentMethod: 'CASH' | 'TRANSFER',
     paidDate?: string,
     userId?: number,
+    customerName?: string,
   ) {
-    const existing = await this.prisma.serviceRequest.findUnique({ where: { id } });
+    const existing = await this.prisma.serviceRequest.findUnique({
+      where: { id },
+      include: { items: { select: { customerName: true } }, payments: true },
+    });
     if (!existing) throw new NotFoundException('Data request jasa tidak ditemukan.');
     if (existing.status !== 'INVOICED') {
       throw new BadRequestException(
@@ -361,28 +392,132 @@ export class ServiceRequestsService {
     if (!cleanPaymentNumber) {
       throw new BadRequestException('Nomor pembayaran wajib diisi.');
     }
+
+    const allCustomers = Array.from(new Set(existing.items.map((i) => i.customerName)));
+    const targetCustomer = customerName?.trim() || (allCustomers.length === 1 ? allCustomers[0] : '');
+    if (allCustomers.length > 1 && !targetCustomer) {
+      throw new BadRequestException('Pilih customer yang sudah melakukan pembayaran.');
+    }
+    if (targetCustomer && !allCustomers.includes(targetCustomer)) {
+      throw new BadRequestException('Customer tidak ditemukan pada rekap ini.');
+    }
+
     const methodLabel = paymentMethod === 'CASH' ? 'Cash' : 'Transfer';
     const date = this.toDate(paidDate) ?? new Date();
     await this.prisma.$transaction(async (tx) => {
-      await tx.serviceRequest.update({
-        where: { id },
-        data: {
-          status: 'PAID',
-          paidDate: date,
-          paymentNumber: cleanPaymentNumber,
-          paymentMethod,
-        },
-      });
+      if (targetCustomer) {
+        await tx.serviceRequestPayment.upsert({
+          where: {
+            requestId_customerName: {
+              requestId: id,
+              customerName: targetCustomer,
+            },
+          },
+          create: {
+            requestId: id,
+            customerName: targetCustomer,
+            paymentNumber: cleanPaymentNumber,
+            paymentMethod,
+            paidDate: date,
+          },
+          update: {
+            paymentNumber: cleanPaymentNumber,
+            paymentMethod,
+            paidDate: date,
+          },
+        });
+      }
+
+      const paidCustomerSet = new Set([
+        ...existing.payments.map((p) => p.customerName),
+        ...(targetCustomer ? [targetCustomer] : allCustomers),
+      ]);
+      const allPaid = allCustomers.every((c) => paidCustomerSet.has(c));
+
+      if (allPaid) {
+        await tx.serviceRequest.update({
+          where: { id },
+          data: {
+            status: 'PAID',
+            paidDate: date,
+            paymentNumber: cleanPaymentNumber,
+            paymentMethod,
+          },
+        });
+      }
+
       await tx.serviceRequestHistory.create({
         data: {
           requestId: id,
           action: 'PAID',
-          description: `Pelunasan invoice ${existing.invoiceNumber ?? existing.requestCode} melalui ${methodLabel} dengan no. pembayaran ${cleanPaymentNumber}.`,
+          description: `Pelunasan invoice ${existing.invoiceNumber ?? existing.requestCode}${targetCustomer ? ` untuk ${targetCustomer}` : ''} melalui ${methodLabel} dengan no. pembayaran ${cleanPaymentNumber}.`,
           referenceNumber: cleanPaymentNumber,
           actorId: userId ?? null,
         },
       });
     });
+    return this.findOne(id);
+  }
+
+  async payVendor(id: number, dto: PayVendorDto, userId?: number) {
+    const existing = await this.prisma.serviceRequest.findUnique({
+      where: { id },
+      include: { items: true, payments: true },
+    });
+    if (!existing) throw new NotFoundException('Data request jasa tidak ditemukan.');
+
+    const hasCustomerPayment =
+      existing.status === 'PAID' || (existing.payments?.length ?? 0) > 0;
+    if (!hasCustomerPayment) {
+      throw new BadRequestException(
+        'Pembayaran ke rekanan hanya dapat dilakukan setelah ada pelunasan dari customer.',
+      );
+    }
+
+    const vendorName = dto.vendorName?.trim();
+    if (!vendorName) {
+      throw new BadRequestException('Nama rekanan wajib diisi.');
+    }
+
+    if (dto.paymentMethod === 'TRANSFER') {
+      if (!dto.bankName?.trim() || !dto.accountNumber?.trim() || !dto.accountHolder?.trim()) {
+        throw new BadRequestException(
+          'Untuk metode Transfer, Nama Bank, Nomor Rekening, dan Atas Nama wajib diisi.',
+        );
+      }
+    }
+
+    const date = this.toDate(dto.paidDate) ?? new Date();
+    const methodLabel = dto.paymentMethod === 'CASH' ? 'Cash' : 'Transfer';
+
+    await this.prisma.$transaction(async (tx) => {
+      await tx.serviceRequestVendorPayment.create({
+        data: {
+          requestId: id,
+          vendorName,
+          paymentMethod: dto.paymentMethod,
+          amountRp: Math.max(0, Number(dto.amountRp) || 0),
+          bankName: dto.paymentMethod === 'TRANSFER' ? dto.bankName?.trim() || null : null,
+          accountNumber:
+            dto.paymentMethod === 'TRANSFER' ? dto.accountNumber?.trim() || null : null,
+          accountHolder:
+            dto.paymentMethod === 'TRANSFER' ? dto.accountHolder?.trim() || null : null,
+          paidDate: date,
+          notes: dto.notes?.trim() || null,
+        },
+      });
+
+      await tx.serviceRequestHistory.create({
+        data: {
+          requestId: id,
+          action: 'PAID',
+          description: `Pembayaran ongkir ke rekanan/vendor ${vendorName} sebesar Rp ${Math.round(Number(dto.amountRp) || 0).toLocaleString('id-ID')} melalui ${methodLabel}${dto.paymentMethod === 'TRANSFER' ? ` (${dto.bankName?.trim()} ${dto.accountNumber?.trim()} a/n ${dto.accountHolder?.trim()})` : ''}.`,
+          referenceNumber: dto.paymentMethod === 'TRANSFER' ? dto.accountNumber?.trim() || null : null,
+          actorId: userId ?? null,
+        },
+      });
+    });
+
     return this.findOne(id);
   }
 
