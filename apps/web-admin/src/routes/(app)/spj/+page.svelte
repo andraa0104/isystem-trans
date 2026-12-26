@@ -1034,8 +1034,8 @@
     departDate = spj.departDate ?? todayIso();
     departTime = nowTimeIso();
     departNotes = spj.notes ?? '';
-    departLat = spj.originLat ?? -0.502183;
-    departLng = spj.originLng ?? 117.153801;
+    departLat = spj.originLat ?? -0.471083;
+    departLng = spj.originLng ?? 117.170424;
     departAccuracy = null;
     departPhotoFile = null;
     departPhotoPreview = '';
@@ -1269,8 +1269,8 @@
     raActualDays = calcDaysBetween(spj.departDate, raDate, spj.estDays || 1);
     raAutoAllowances = true;
     raNotes = spj.notes ?? '';
-    raLat = spj.originLat ?? -0.502183;
-    raLng = spj.originLng ?? 117.153801;
+    raLat = spj.originLat ?? -0.471083;
+    raLng = spj.originLng ?? 117.170424;
     raAccuracy = null;
     raPhotoFile = null;
     raPhotoPreview = '';

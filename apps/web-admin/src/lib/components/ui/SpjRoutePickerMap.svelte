@@ -19,7 +19,7 @@
   } = $props();
 
   // Default Head Office PT. Semesta Jaya Transport (Samarinda, Kaltim)
-  const HO_SAMARINDA = { lat: -0.502183, lng: 117.153801 };
+  const HO_SAMARINDA = { lat: -0.471083, lng: 117.170424 };
 
   let mapEl: HTMLDivElement | null = null;
   let LRef: typeof import('leaflet') | null = null;
