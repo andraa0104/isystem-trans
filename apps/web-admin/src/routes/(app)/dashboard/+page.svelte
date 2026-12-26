@@ -623,8 +623,6 @@
     <div
       class="group relative overflow-hidden rounded-2xl border border-slate-200/80 bg-white p-5 shadow-xs transition hover:-translate-y-0.5 hover:shadow-md dark:border-slate-800 dark:bg-slate-900"
     >
-      {#if kpis.activeTrips > 0}
-      {/if}
       <div class="flex items-start justify-between">
         <div>
           <p class="text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
@@ -839,8 +837,6 @@
                   class="relative p-4 transition hover:bg-slate-50/80 dark:hover:bg-slate-800/40
                     {selectedVehicleId === v.vehicleId ? 'bg-brand-50/50 dark:bg-brand-500/10' : ''}"
                 >
-                  {#if v.status === 'ON_TRIP'}
-                  {/if}
                   <div class="flex items-start justify-between gap-2">
                     <button
                       type="button"

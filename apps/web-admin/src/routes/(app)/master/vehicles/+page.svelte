@@ -919,8 +919,7 @@
             <div
               class="group relative flex flex-col justify-between overflow-hidden rounded-2xl border border-slate-200/80 bg-white p-5 shadow-xs transition duration-200 hover:-translate-y-0.5 hover:shadow-md dark:border-slate-800 dark:bg-slate-900"
             >
-              {#if v.activeTrip}
-              {:else}
+              {#if !v.activeTrip}
                 <div class="absolute inset-x-0 top-0 h-1 bg-gradient-to-r {vStyle.bar}"></div>
               {/if}
 

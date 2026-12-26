@@ -1800,8 +1800,6 @@
         <div
           class="group relative overflow-hidden rounded-2xl border border-slate-200/80 bg-white p-4 shadow-xs transition hover:-translate-y-0.5 hover:shadow-md dark:border-slate-800 dark:bg-slate-900"
         >
-          {#if onTripCount > 0}
-          {/if}
           <div class="flex items-center justify-between">
             <div>
               <p class="text-xs font-medium text-slate-500 dark:text-slate-400">Sedang On Trip</p>
