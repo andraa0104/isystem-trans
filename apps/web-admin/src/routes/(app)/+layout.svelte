@@ -8,6 +8,8 @@
   import Topbar from '#lib/components/layout/Topbar.svelte';
   import { ShieldAlert, LoaderCircle } from '@lucide/svelte';
 
+  const API_BASE = import.meta.env.VITE_API_BASE_URL ?? 'http://localhost:3000/api/v1';
+
   let { children } = $props();
 
   let collapsed = $state(false);
@@ -46,6 +48,21 @@
   // Route guard: wajib login
   $effect(() => {
     if (auth.ready && !auth.isAuthenticated) goto('/login', { replaceState: true });
+  });
+
+  // Presence heartbeat (every 30s while authenticated)
+  $effect(() => {
+    if (!auth.ready || !auth.isAuthenticated || !auth.token) return;
+    const token = auth.token;
+    const ping = () => {
+      void fetch(`${API_BASE}/users/heartbeat`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}` }
+      }).catch(() => {});
+    };
+    ping();
+    const timer = setInterval(ping, 30_000);
+    return () => clearInterval(timer);
   });
 
   const currentMenu = $derived(MENUS.find((m) => page.url.pathname === m.route || page.url.pathname.startsWith(m.route + '/')));

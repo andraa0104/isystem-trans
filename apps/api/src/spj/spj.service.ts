@@ -31,10 +31,10 @@ const SPJ_LIST_INCLUDE = {
     },
   },
   driver: {
-    select: { id: true, nik: true, name: true, position: true, phone: true },
+    select: { id: true, nik: true, name: true, position: true, phone: true, baseSalary: true },
   },
   assistantDriver: {
-    select: { id: true, nik: true, name: true, position: true, phone: true },
+    select: { id: true, nik: true, name: true, position: true, phone: true, baseSalary: true },
   },
   creator: { select: { id: true, name: true, username: true } },
   verifier: { select: { id: true, name: true, username: true } },
@@ -221,8 +221,16 @@ export class SpjService {
             currentFuelAvgPrice: Number(row.vehicle.currentFuelAvgPrice ?? 0),
           }
         : null,
-      driver: row.driver,
-      assistantDriver: row.assistantDriver ?? null,
+      driver: {
+        ...row.driver,
+        baseSalary: Number(row.driver.baseSalary ?? 0),
+      },
+      assistantDriver: row.assistantDriver
+        ? {
+            ...row.assistantDriver,
+            baseSalary: Number(row.assistantDriver.baseSalary ?? 0),
+          }
+        : null,
       creator: row.creator ?? null,
       verifier: row.verifier ?? null,
       approver: row.approver ?? null,

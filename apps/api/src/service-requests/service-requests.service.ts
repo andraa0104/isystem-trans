@@ -21,6 +21,12 @@ const REQUEST_INCLUDE = {
       driver: { select: { id: true, name: true } },
     },
   },
+  histories: {
+    orderBy: { createdAt: 'desc' as const },
+    include: {
+      actor: { select: { id: true, name: true, username: true } },
+    },
+  },
 } satisfies Prisma.ServiceRequestInclude;
 
 type RequestWithRelations = Prisma.ServiceRequestGetPayload<{
@@ -71,7 +77,7 @@ export class ServiceRequestsService {
       departDate: this.dateOnly(it.departDate),
       arrivalDate: this.dateOnly(it.arrivalDate),
       vehicleId: it.vehicleId,
-      plateNumber: it.vehicle?.plateNumber ?? null,
+      plateNumber: it.vehicle?.plateNumber ?? it.vehicleName ?? null,
       driverId: it.driverId,
       driverName: it.driver?.name ?? it.driverName ?? null,
       customerName: it.customerName,
@@ -99,6 +105,9 @@ export class ServiceRequestsService {
       invoiceNumber: row.invoiceNumber,
       invoiceDate: this.dateOnly(row.invoiceDate),
       paidDate: this.dateOnly(row.paidDate),
+      paymentNumber: row.paymentNumber,
+      paymentMethod: row.paymentMethod,
+      pphPercent: Number(row.pphPercent ?? 0),
       notes: row.notes,
       creator: row.creator,
       createdAt: row.createdAt,
@@ -108,6 +117,14 @@ export class ServiceRequestsService {
       totalShippingCostRp,
       marginRp: totalAmountRp - totalShippingCostRp,
       items,
+      histories: row.histories.map((h) => ({
+        id: h.id,
+        action: h.action,
+        description: h.description,
+        referenceNumber: h.referenceNumber,
+        actor: h.actor,
+        createdAt: h.createdAt,
+      })),
     };
   }
 
@@ -133,6 +150,7 @@ export class ServiceRequestsService {
         departDate: depart,
         arrivalDate: arrival,
         vehicleId: it.vehicleId ?? null,
+        vehicleName: it.vehicleName?.trim() || null,
         driverId: it.driverId ?? null,
         driverName: it.driverName?.trim() || null,
         customerName: it.customerName.trim(),
@@ -220,16 +238,26 @@ export class ServiceRequestsService {
       });
       const requestNumber = (last?.requestNumber ?? 0) + 1;
 
+      const requestCode = this.formatCode(requestNumber, requestYear);
       const created = await tx.serviceRequest.create({
         data: {
           requestYear,
           requestNumber,
-          requestCode: this.formatCode(requestNumber, requestYear),
+          requestCode,
           periodMonth,
           requestDate,
+          pphPercent: dto.pphPercent ?? 0,
           notes: dto.notes?.trim() || null,
           createdBy: userId,
           items: { create: items },
+          histories: {
+            create: {
+              action: 'CREATED',
+              description: `Membuat request jasa ${requestCode} dengan ${items.length} baris data.`,
+              referenceNumber: requestCode,
+              actorId: userId,
+            },
+          },
         },
       });
       return created.id;
@@ -238,7 +266,7 @@ export class ServiceRequestsService {
     return this.findOne(id);
   }
 
-  async update(id: number, dto: UpdateServiceRequestDto) {
+  async update(id: number, dto: UpdateServiceRequestDto, userId?: number) {
     const existing = await this.prisma.serviceRequest.findUnique({ where: { id } });
     if (!existing) throw new NotFoundException('Data request jasa tidak ditemukan.');
     if (existing.status !== 'DRAFT') {
@@ -256,8 +284,18 @@ export class ServiceRequestsService {
         data: {
           requestDate,
           periodMonth: requestDate.getUTCMonth() + 1,
+          pphPercent: dto.pphPercent ?? 0,
           notes: dto.notes?.trim() || null,
           items: { create: items },
+        },
+      });
+      await tx.serviceRequestHistory.create({
+        data: {
+          requestId: id,
+          action: 'UPDATED',
+          description: `Memperbarui data request jasa ${existing.requestCode} (${items.length} baris data).`,
+          referenceNumber: existing.requestCode,
+          actorId: userId ?? null,
         },
       });
     });
@@ -266,7 +304,7 @@ export class ServiceRequestsService {
   }
 
   /** Terbitkan invoice: DRAFT -> INVOICED + nomor invoice berurutan per tahun. */
-  async issueInvoice(id: number, invoiceDate?: string) {
+  async issueInvoice(id: number, invoiceDate?: string, userId?: number) {
     const existing = await this.prisma.serviceRequest.findUnique({
       where: { id },
       include: { items: { select: { id: true } } },
@@ -282,18 +320,36 @@ export class ServiceRequestsService {
     }
 
     const date = this.toDate(invoiceDate) ?? new Date();
-    await this.prisma.serviceRequest.update({
-      where: { id },
-      data: {
-        status: 'INVOICED',
-        invoiceDate: date,
-        invoiceNumber: `INV ${existing.requestCode}`,
-      },
+    const invoiceNumber = `INV ${existing.requestCode}`;
+    await this.prisma.$transaction(async (tx) => {
+      await tx.serviceRequest.update({
+        where: { id },
+        data: {
+          status: 'INVOICED',
+          invoiceDate: date,
+          invoiceNumber,
+        },
+      });
+      await tx.serviceRequestHistory.create({
+        data: {
+          requestId: id,
+          action: 'INVOICED',
+          description: `Menerbitkan invoice ${invoiceNumber}. Rekap dikunci.`,
+          referenceNumber: invoiceNumber,
+          actorId: userId ?? null,
+        },
+      });
     });
     return this.findOne(id);
   }
 
-  async markPaid(id: number, paidDate?: string) {
+  async markPaid(
+    id: number,
+    paymentNumber: string,
+    paymentMethod: 'CASH' | 'TRANSFER',
+    paidDate?: string,
+    userId?: number,
+  ) {
     const existing = await this.prisma.serviceRequest.findUnique({ where: { id } });
     if (!existing) throw new NotFoundException('Data request jasa tidak ditemukan.');
     if (existing.status !== 'INVOICED') {
@@ -301,9 +357,31 @@ export class ServiceRequestsService {
         'Hanya request jasa berstatus INVOICED yang dapat ditandai lunas.',
       );
     }
-    await this.prisma.serviceRequest.update({
-      where: { id },
-      data: { status: 'PAID', paidDate: this.toDate(paidDate) ?? new Date() },
+    const cleanPaymentNumber = paymentNumber?.trim();
+    if (!cleanPaymentNumber) {
+      throw new BadRequestException('Nomor pembayaran wajib diisi.');
+    }
+    const methodLabel = paymentMethod === 'CASH' ? 'Cash' : 'Transfer';
+    const date = this.toDate(paidDate) ?? new Date();
+    await this.prisma.$transaction(async (tx) => {
+      await tx.serviceRequest.update({
+        where: { id },
+        data: {
+          status: 'PAID',
+          paidDate: date,
+          paymentNumber: cleanPaymentNumber,
+          paymentMethod,
+        },
+      });
+      await tx.serviceRequestHistory.create({
+        data: {
+          requestId: id,
+          action: 'PAID',
+          description: `Pelunasan invoice ${existing.invoiceNumber ?? existing.requestCode} melalui ${methodLabel} dengan no. pembayaran ${cleanPaymentNumber}.`,
+          referenceNumber: cleanPaymentNumber,
+          actorId: userId ?? null,
+        },
+      });
     });
     return this.findOne(id);
   }

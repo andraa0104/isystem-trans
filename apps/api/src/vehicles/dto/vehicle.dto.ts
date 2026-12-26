@@ -1,5 +1,7 @@
 import {
   IsBoolean,
+  IsDateString,
+  IsIn,
   IsInt,
   IsNotEmpty,
   IsNumber,
@@ -8,6 +10,9 @@ import {
   Max,
   Min,
 } from 'class-validator';
+
+export const ENGINE_TYPES = ['DIESEL', 'GASOLINE'] as const;
+export type EngineTypeValue = (typeof ENGINE_TYPES)[number];
 
 export class CreateVehicleDto {
   @IsString()
@@ -23,10 +28,30 @@ export class CreateVehicleDto {
   vehicleType!: string;
 
   @IsOptional()
+  @IsString({ message: 'Merk kendaraan harus berupa teks' })
+  brand?: string | null;
+
+  @IsOptional()
+  @IsString({ message: 'Tipe kendaraan harus berupa teks' })
+  model?: string | null;
+
+  @IsOptional()
+  @IsIn(ENGINE_TYPES, { message: 'Jenis mesin harus DIESEL atau GASOLINE' })
+  engineType?: EngineTypeValue;
+
+  @IsOptional()
   @IsInt({ message: 'Tahun perolehan harus berupa angka tahun' })
   @Min(1970, { message: 'Tahun perolehan minimal 1970' })
   @Max(2100, { message: 'Tahun perolehan tidak valid' })
   acquisitionYear?: number | null;
+
+  @IsOptional()
+  @IsDateString({}, { message: 'Waktu perolehan harus berupa tanggal yang valid (YYYY-MM-DD)' })
+  acquisitionDate?: string | null;
+
+  @IsOptional()
+  @IsDateString({}, { message: 'Waktu produksi kendaraan harus berupa tanggal yang valid (YYYY-MM-DD)' })
+  productionDate?: string | null;
 
   @IsOptional()
   @IsInt({ message: 'Odometer (KM) harus berupa bilangan bulat' })
@@ -65,10 +90,30 @@ export class UpdateVehicleDto {
   vehicleType?: string;
 
   @IsOptional()
+  @IsString({ message: 'Merk kendaraan harus berupa teks' })
+  brand?: string | null;
+
+  @IsOptional()
+  @IsString({ message: 'Tipe kendaraan harus berupa teks' })
+  model?: string | null;
+
+  @IsOptional()
+  @IsIn(ENGINE_TYPES, { message: 'Jenis mesin harus DIESEL atau GASOLINE' })
+  engineType?: EngineTypeValue;
+
+  @IsOptional()
   @IsInt({ message: 'Tahun perolehan harus berupa angka tahun' })
   @Min(1970, { message: 'Tahun perolehan minimal 1970' })
   @Max(2100, { message: 'Tahun perolehan tidak valid' })
   acquisitionYear?: number | null;
+
+  @IsOptional()
+  @IsDateString({}, { message: 'Waktu perolehan harus berupa tanggal yang valid (YYYY-MM-DD)' })
+  acquisitionDate?: string | null;
+
+  @IsOptional()
+  @IsDateString({}, { message: 'Waktu produksi kendaraan harus berupa tanggal yang valid (YYYY-MM-DD)' })
+  productionDate?: string | null;
 
   @IsOptional()
   @IsInt({ message: 'Odometer (KM) harus berupa bilangan bulat' })

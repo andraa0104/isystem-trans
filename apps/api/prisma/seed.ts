@@ -34,6 +34,11 @@ async function main() {
       name: 'Manager',
       description: 'Read-only analytics, reports, and final approval.',
     },
+    {
+      code: 'MANAGER_OPS',
+      name: 'Manager Operasional',
+      description: 'Operational oversight, SPJ approval, service requests, and fleet monitoring.',
+    },
   ];
 
   for (const role of rolesData) {

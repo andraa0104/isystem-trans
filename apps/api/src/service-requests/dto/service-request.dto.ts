@@ -3,7 +3,9 @@ import {
   ArrayMinSize,
   IsArray,
   IsDateString,
+  IsIn,
   IsInt,
+  IsNotEmpty,
   IsNumber,
   IsOptional,
   IsString,
@@ -27,6 +29,11 @@ export class ServiceRequestItemDto {
   @IsInt()
   @Min(1)
   vehicleId?: number | null;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(120)
+  vehicleName?: string | null;
 
   @IsOptional()
   @Type(() => Number)
@@ -77,6 +84,13 @@ export class CreateServiceRequestDto {
   requestDate!: string;
 
   @IsOptional()
+  @Type(() => Number)
+  @IsNumber()
+  @Min(0)
+  @Max(100)
+  pphPercent?: number;
+
+  @IsOptional()
   @IsString()
   notes?: string | null;
 
@@ -96,6 +110,16 @@ export class MarkInvoicedDto {
 }
 
 export class MarkPaidDto {
+  @IsString()
+  @IsNotEmpty({ message: 'Nomor pembayaran wajib diisi.' })
+  @MaxLength(100, { message: 'Nomor pembayaran maksimal 100 karakter.' })
+  paymentNumber!: string;
+
+  @IsIn(['CASH', 'TRANSFER'], {
+    message: 'Metode pembayaran harus Cash atau Transfer.',
+  })
+  paymentMethod!: 'CASH' | 'TRANSFER';
+
   @IsOptional()
   @IsDateString()
   paidDate?: string;

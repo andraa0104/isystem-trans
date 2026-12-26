@@ -55,6 +55,10 @@ export class CreateVehicleServiceDto {
 
   @IsOptional()
   @Transform(emptyToNull)
+  replacedParts?: unknown;
+
+  @IsOptional()
+  @Transform(emptyToNull)
   @IsString()
   workshopName?: string | null;
 
@@ -99,6 +103,10 @@ export class UpdateVehicleServiceDto {
   @IsString()
   @IsNotEmpty({ message: 'Deskripsi pekerjaan service tidak boleh kosong' })
   description?: string;
+
+  @IsOptional()
+  @Transform(emptyToNull)
+  replacedParts?: unknown;
 
   @IsOptional()
   @Transform(emptyToNull)

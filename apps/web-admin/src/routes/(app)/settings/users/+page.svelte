@@ -62,6 +62,8 @@
     name: string;
     username: string;
     isActive: boolean;
+    isOnline?: boolean;
+    lastSeenAt?: string | null;
     lastLoginAt: string | null;
     createdAt?: string;
     role: { id: number; code: string; name: string };
@@ -639,7 +641,23 @@
     }
   }
 
-  onMount(loadAll);
+  onMount(() => {
+    void loadAll();
+    const timer = setInterval(async () => {
+      try {
+        const res = await fetch(`${API_BASE}/users`, {
+          headers: { Authorization: `Bearer ${auth.token}` }
+        });
+        if (res.ok) {
+          const fresh = (await res.json()) as typeof users;
+          if (Array.isArray(fresh)) users = fresh;
+        }
+      } catch {
+        // Abaikan error polling presence
+      }
+    }, 15_000);
+    return () => clearInterval(timer);
+  });
 </script>
 
 <svelte:window onkeydown={handleWindowKeydown} />
@@ -1015,6 +1033,17 @@
                         ></span>
                         {u.isActive ? 'Aktif' : 'Nonaktif'}
                       </span>
+                      <div class="mt-1">
+                        <span
+                          class="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10.5px] font-semibold
+                            {u.isOnline
+                              ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300'
+                              : 'bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-400'}"
+                        >
+                          <span class="size-1.5 rounded-full {u.isOnline ? 'bg-emerald-500 animate-pulse' : 'bg-slate-400'}"></span>
+                          {u.isOnline ? 'Online' : 'Offline'}
+                        </span>
+                      </div>
                     </td>
 
                     <!-- Icon-only Actions -->

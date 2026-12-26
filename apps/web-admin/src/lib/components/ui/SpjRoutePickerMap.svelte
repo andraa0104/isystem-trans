@@ -179,27 +179,118 @@
     }
   }
 
+  interface LocationSuggestion {
+    display_name: string;
+    lat: string;
+    lon: string;
+    place_id: number;
+  }
+
+  let suggestions = $state<LocationSuggestion[]>([]);
+  let showSuggestions = $state(false);
+  let loadingMoreSuggestions = $state(false);
+  let hasMoreSuggestions = $state(false);
+  let suggestTimer: ReturnType<typeof setTimeout> | null = null;
+  let suggestAbort: AbortController | null = null;
+
+  async function selectSuggestion(item: LocationSuggestion) {
+    const lat = Number(item.lat);
+    const lng = Number(item.lon);
+    searchQuery = item.display_name.split(',').slice(0, 2).join(', ').trim();
+    showSuggestions = false;
+    suggestions = [];
+    hasMoreSuggestions = false;
+    searchError = '';
+    placeMarker(activePin, { lat, lng });
+    if (pointB) {
+      await recalculateRoute();
+    } else {
+      map?.setView([lat, lng], 12, { animate: true });
+    }
+  }
+
+  async function loadMoreSuggestions() {
+    const q = searchQuery.trim();
+    if (!q || loadingMoreSuggestions || !hasMoreSuggestions) return;
+    loadingMoreSuggestions = true;
+    try {
+      const excludeIds = suggestions.map((s) => s.place_id).join(',');
+      const url = `https://nominatim.openstreetmap.org/search?format=json&limit=5&countrycodes=id&q=${encodeURIComponent(q)}&exclude_place_ids=${encodeURIComponent(excludeIds)}`;
+      const res = await fetch(url);
+      if (!res.ok) return;
+      const items = (await res.json()) as LocationSuggestion[];
+      if (!Array.isArray(items) || items.length === 0) {
+        hasMoreSuggestions = false;
+        return;
+      }
+      const existing = new Set(suggestions.map((s) => s.place_id));
+      const uniqueNew = items.filter((item) => !existing.has(item.place_id));
+      suggestions = [...suggestions, ...uniqueNew];
+      hasMoreSuggestions = items.length === 5 && uniqueNew.length > 0;
+    } catch {
+      // Abaikan jika gagal memuat tambahan
+    } finally {
+      loadingMoreSuggestions = false;
+    }
+  }
+
+  function handleSearchInput() {
+    searchError = '';
+    if (suggestTimer) clearTimeout(suggestTimer);
+    if (suggestAbort) suggestAbort.abort();
+
+    const q = searchQuery.trim();
+    if (q.length < 3) {
+      suggestions = [];
+      hasMoreSuggestions = false;
+      showSuggestions = false;
+      return;
+    }
+
+    suggestTimer = setTimeout(async () => {
+      const controller = new AbortController();
+      suggestAbort = controller;
+      searching = true;
+      try {
+        const url = `https://nominatim.openstreetmap.org/search?format=json&limit=5&countrycodes=id&q=${encodeURIComponent(q)}`;
+        const res = await fetch(url, { signal: controller.signal });
+        if (!res.ok) return;
+        const items = (await res.json()) as LocationSuggestion[];
+        if (!Array.isArray(items)) return;
+        suggestions = items;
+        hasMoreSuggestions = items.length === 5;
+        showSuggestions = items.length > 0;
+      } catch (err) {
+        if (err instanceof DOMException && err.name === 'AbortError') return;
+      } finally {
+        if (suggestAbort === controller) searching = false;
+      }
+    }, 350);
+  }
+
   async function handleSearchLocation() {
     const q = searchQuery.trim();
     if (!q) return;
+    if (suggestTimer) clearTimeout(suggestTimer);
+    if (suggestAbort) suggestAbort.abort();
     searching = true;
     searchError = '';
     try {
-      const url = `https://nominatim.openstreetmap.org/search?format=json&limit=1&countrycodes=id&q=${encodeURIComponent(q)}`;
+      const url = `https://nominatim.openstreetmap.org/search?format=json&limit=5&countrycodes=id&q=${encodeURIComponent(q)}`;
       const res = await fetch(url);
       if (!res.ok) throw new Error('Gagal mencari lokasi');
-      const items = await res.json();
+      const items = (await res.json()) as LocationSuggestion[];
       if (!Array.isArray(items) || items.length === 0) {
+        suggestions = [];
+        showSuggestions = false;
         searchError = `Lokasi "${q}" tidak ditemukan.`;
         return;
       }
-      const lat = Number(items[0].lat);
-      const lng = Number(items[0].lon);
-      placeMarker(activePin, { lat, lng });
-      if (pointB) {
-        await recalculateRoute();
+      if (items.length === 1) {
+        await selectSuggestion(items[0]);
       } else {
-        map?.setView([lat, lng], 12, { animate: true });
+        suggestions = items;
+        showSuggestions = true;
       }
     } catch {
       searchError = 'Gagal mencari lokasi. Anda dapat klik langsung di peta.';
@@ -248,10 +339,27 @@
       zoomControl: true
     });
 
-    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-      attribution: '&copy; OpenStreetMap',
-      maxZoom: 19
-    }).addTo(map);
+    const streetLayer = L.tileLayer(
+      'https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}',
+      {
+        attribution: 'Tiles &copy; Esri &mdash; Source: Esri, TomTom, Garmin, OpenStreetMap contributors',
+        maxZoom: 19,
+        maxNativeZoom: 18
+      }
+    ).addTo(map);
+    const satelliteLayer = L.tileLayer(
+      'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
+      {
+        attribution: 'Tiles &copy; Esri &mdash; Source: Esri, Maxar, Earthstar Geographics',
+        maxZoom: 19,
+        maxNativeZoom: 18
+      }
+    );
+    L.control.layers(
+      { 'Peta Jalan': streetLayer, 'Satelit Bumi': satelliteLayer },
+      undefined,
+      { position: 'topright' }
+    ).addTo(map);
 
     placeMarker('A', HO_SAMARINDA);
 
@@ -272,6 +380,8 @@
   });
 
   onDestroy(() => {
+    if (suggestTimer) clearTimeout(suggestTimer);
+    if (suggestAbort) suggestAbort.abort();
     if (map) {
       map.remove();
       map = null;
@@ -328,15 +438,78 @@
       <input
         type="text"
         bind:value={searchQuery}
+        oninput={handleSearchInput}
+        onfocus={() => {
+          if (suggestions.length > 0) showSuggestions = true;
+        }}
+        onblur={() => {
+          setTimeout(() => (showSuggestions = false), 150);
+        }}
         onkeydown={(e) => {
           if (e.key === 'Enter') {
             e.preventDefault();
-            void handleSearchLocation();
+            if (showSuggestions && suggestions.length > 0) {
+              void selectSuggestion(suggestions[0]);
+            } else {
+              void handleSearchLocation();
+            }
+          } else if (e.key === 'Escape') {
+            showSuggestions = false;
           }
         }}
+        autocomplete="off"
         placeholder="Cari lokasi untuk Titik {activePin} (misal: Balikpapan, Sangatta, Bontang)..."
         class="w-full rounded-xl border border-slate-200 bg-white py-1.5 pr-3 pl-8 text-xs text-slate-800 focus:border-brand-400 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-white"
       />
+      {#if showSuggestions && suggestions.length > 0}
+        <ul
+          role="listbox"
+          aria-label="Rekomendasi lokasi"
+          class="absolute right-0 left-0 z-30 mt-1 max-h-56 overflow-y-auto rounded-xl border border-slate-200 bg-white py-1 shadow-xl dark:border-slate-700 dark:bg-slate-900"
+        >
+          {#each suggestions as item (item.place_id)}
+            {@const parts = item.display_name.split(',')}
+            <li>
+              <button
+                type="button"
+                role="option"
+                aria-selected="false"
+                onmousedown={(e) => {
+                  e.preventDefault();
+                  void selectSuggestion(item);
+                }}
+                class="flex w-full items-start gap-2 px-3 py-2 text-left text-xs transition hover:bg-brand-50 dark:hover:bg-slate-800"
+              >
+                <MapPin class="mt-0.5 size-3.5 shrink-0 text-brand-500" />
+                <div class="min-w-0">
+                  <p class="truncate font-semibold text-slate-800 dark:text-slate-100">{parts[0]}</p>
+                  <p class="truncate text-[10.5px] text-slate-400">{parts.slice(1).join(',').trim()}</p>
+                </div>
+              </button>
+            </li>
+          {/each}
+          {#if hasMoreSuggestions}
+            <li class="border-t border-slate-100 pt-1 dark:border-slate-800">
+              <button
+                type="button"
+                disabled={loadingMoreSuggestions}
+                onmousedown={(e) => {
+                  e.preventDefault();
+                  void loadMoreSuggestions();
+                }}
+                class="flex w-full items-center justify-center gap-1.5 px-3 py-2 text-[11px] font-semibold text-brand-600 transition hover:bg-brand-50 disabled:opacity-60 dark:text-brand-400 dark:hover:bg-slate-800"
+              >
+                {#if loadingMoreSuggestions}
+                  <LoaderCircle class="size-3 animate-spin" />
+                  <span>Memuat 5 lokasi lainnya...</span>
+                {:else}
+                  <span>Tampilkan 5 rekomendasi lagi</span>
+                {/if}
+              </button>
+            </li>
+          {/if}
+        </ul>
+      {/if}
     </div>
     <button
       type="button"

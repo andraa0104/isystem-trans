@@ -15,7 +15,7 @@ import {
   FileSpreadsheet
 } from '@lucide/svelte';
 
-export type RoleCode = 'SUPER_ADMIN' | 'ADMIN_OPS' | 'ACCOUNTING' | 'MANAGER' | 'DRIVER';
+export type RoleCode = 'SUPER_ADMIN' | 'ADMIN_OPS' | 'ACCOUNTING' | 'MANAGER' | 'MANAGER_OPS' | 'DRIVER';
 
 export type MenuAction = 'view' | 'create' | 'edit' | 'delete' | 'approve';
 
@@ -51,8 +51,9 @@ export const ROLE_LABEL: Record<RoleCode, string> = {
   ADMIN_OPS: 'Admin Operasional',
   ACCOUNTING: 'Accounting',
   MANAGER: 'Manager',
+  MANAGER_OPS: 'Manager Operasional',
   DRIVER: 'Driver'
 };
 
 /** Role yang boleh login di web-admin (PRD 2.1) */
-export const WEB_ADMIN_ROLES: RoleCode[] = ['SUPER_ADMIN', 'ADMIN_OPS', 'ACCOUNTING', 'MANAGER'];
+export const WEB_ADMIN_ROLES: RoleCode[] = ['SUPER_ADMIN', 'ADMIN_OPS', 'ACCOUNTING', 'MANAGER', 'MANAGER_OPS'];

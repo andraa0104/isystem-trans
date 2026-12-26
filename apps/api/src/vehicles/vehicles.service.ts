@@ -13,7 +13,12 @@ const VEHICLE_SELECT = {
   vehicleCode: true,
   plateNumber: true,
   vehicleType: true,
+  brand: true,
+  model: true,
+  engineType: true,
   acquisitionYear: true,
+  acquisitionDate: true,
+  productionDate: true,
   currentKm: true,
   currentFuelStock: true,
   currentFuelAvgPrice: true,
@@ -79,7 +84,16 @@ export class VehiclesService {
       vehicleCode: v.vehicleCode,
       plateNumber: v.plateNumber,
       vehicleType: v.vehicleType,
+      brand: v.brand ?? null,
+      model: v.model ?? null,
+      engineType: v.engineType ?? 'DIESEL',
       acquisitionYear: v.acquisitionYear,
+      acquisitionDate: v.acquisitionDate
+        ? new Date(v.acquisitionDate).toISOString().slice(0, 10)
+        : null,
+      productionDate: v.productionDate
+        ? new Date(v.productionDate).toISOString().slice(0, 10)
+        : null,
       currentKm: v.currentKm ?? 0,
       currentFuelStock,
       currentFuelAvgPrice,
@@ -171,12 +185,23 @@ export class VehiclesService {
       throw new ConflictException(`Plat nomor "${cleanPlate}" sudah terdaftar pada unit lain.`);
     }
 
+    const parsedAcqDate = dto.acquisitionDate ? new Date(dto.acquisitionDate) : null;
+    const parsedProdDate = dto.productionDate ? new Date(dto.productionDate) : null;
+    const derivedAcqYear = parsedAcqDate
+      ? parsedAcqDate.getUTCFullYear()
+      : (dto.acquisitionYear ?? null);
+
     const created = await this.prisma.vehicle.create({
       data: {
         vehicleCode: cleanCode,
         plateNumber: cleanPlate,
         vehicleType: dto.vehicleType.trim().toUpperCase(),
-        acquisitionYear: dto.acquisitionYear ?? null,
+        brand: dto.brand?.trim() || null,
+        model: dto.model?.trim() || null,
+        engineType: dto.engineType ?? 'DIESEL',
+        acquisitionYear: derivedAcqYear,
+        acquisitionDate: parsedAcqDate,
+        productionDate: parsedProdDate,
         currentKm: dto.currentKm ?? 0,
         currentFuelStock: dto.currentFuelStock ?? 0,
         currentFuelAvgPrice: dto.currentFuelAvgPrice ?? 0,
@@ -220,7 +245,21 @@ export class VehiclesService {
       data.plateNumber = dto.plateNumber.trim().toUpperCase().replace(/\s+/g, ' ');
     }
     if (dto.vehicleType !== undefined) data.vehicleType = dto.vehicleType.trim().toUpperCase();
-    if (dto.acquisitionYear !== undefined) data.acquisitionYear = dto.acquisitionYear;
+    if (dto.brand !== undefined) data.brand = dto.brand?.trim() || null;
+    if (dto.model !== undefined) data.model = dto.model?.trim() || null;
+    if (dto.engineType !== undefined) data.engineType = dto.engineType;
+    if (dto.acquisitionDate !== undefined) {
+      const parsedAcqDate = dto.acquisitionDate ? new Date(dto.acquisitionDate) : null;
+      data.acquisitionDate = parsedAcqDate;
+      data.acquisitionYear = parsedAcqDate
+        ? parsedAcqDate.getUTCFullYear()
+        : (dto.acquisitionYear ?? null);
+    } else if (dto.acquisitionYear !== undefined) {
+      data.acquisitionYear = dto.acquisitionYear;
+    }
+    if (dto.productionDate !== undefined) {
+      data.productionDate = dto.productionDate ? new Date(dto.productionDate) : null;
+    }
     if (dto.currentKm !== undefined) data.currentKm = dto.currentKm;
     if (dto.currentFuelStock !== undefined) data.currentFuelStock = dto.currentFuelStock;
     if (dto.currentFuelAvgPrice !== undefined) data.currentFuelAvgPrice = dto.currentFuelAvgPrice;

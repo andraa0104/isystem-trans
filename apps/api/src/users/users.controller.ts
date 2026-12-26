@@ -38,6 +38,13 @@ export class UsersController {
     return this.usersService.findAll();
   }
 
+  @Post('heartbeat')
+  heartbeat(@Req() req: { user?: { userId?: number } }) {
+    const userId = req.user?.userId;
+    if (!userId) return { ok: false, isOnline: false };
+    return this.usersService.markHeartbeat(userId);
+  }
+
   @Get('roles')
   getRoles() {
     return this.usersService.getRoles();

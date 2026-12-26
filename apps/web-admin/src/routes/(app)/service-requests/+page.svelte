@@ -27,14 +27,40 @@
     Check,
     BadgeCheck,
     ClipboardList,
-    TrendingUp
+    TrendingUp,
+    History,
+    User,
+    Banknote,
+    Landmark
   } from '@lucide/svelte';
 
   const API_BASE = import.meta.env.VITE_API_BASE_URL ?? 'http://localhost:3000/api/v1';
 
   type TabKey = 'list' | 'detail';
   type Status = 'DRAFT' | 'INVOICED' | 'PAID';
-  type PrintMode = 'rekap' | 'invoice';
+  type HistoryAction = 'CREATED' | 'UPDATED' | 'INVOICED' | 'PAID';
+  type PaymentMethod = 'CASH' | 'TRANSFER';
+  type PrintMode = 'rekap' | 'invoice' | 'receipt';
+
+  const PAYMENT_METHOD_LABEL: Record<PaymentMethod, string> = {
+    CASH: 'Cash',
+    TRANSFER: 'Transfer'
+  };
+
+  const ROLE_LABEL: Record<string, string> = {
+    SUPER_ADMIN: 'Super Admin',
+    ADMIN_OPS: 'Admin Operasional',
+    ACCOUNTING: 'Accounting',
+    MANAGER: 'Manager',
+    MANAGER_OPS: 'Manager Operasional',
+    DRIVER: 'Driver',
+    ASISTEN_DRIVER: 'Asisten Driver'
+  };
+
+  function getRoleLabel(role: string | undefined) {
+    if (!role) return 'Admin';
+    return ROLE_LABEL[role] ?? role.replace(/_/g, ' ');
+  }
 
   const STATUS_ORDER: Status[] = ['DRAFT', 'INVOICED', 'PAID'];
   const STATUS_META: Record<Status, { label: string; badge: string; dot: string }> = {
@@ -98,6 +124,15 @@
     shippingCostRp: number;
   }
 
+  interface HistoryRow {
+    id: number;
+    action: HistoryAction;
+    description: string;
+    referenceNumber: string | null;
+    actor: { id: number; name: string; username: string } | null;
+    createdAt: string;
+  }
+
   interface RequestRow {
     id: number;
     requestYear: number;
@@ -109,15 +144,50 @@
     invoiceNumber: string | null;
     invoiceDate: string | null;
     paidDate: string | null;
+    paymentNumber: string | null;
+    paymentMethod: PaymentMethod | null;
+    pphPercent?: number;
     notes: string | null;
     creator: { id: number; name: string; username: string };
+    createdAt?: string;
     itemCount: number;
     customers: string[];
     totalAmountRp: number;
     totalShippingCostRp: number;
     marginRp: number;
     items: ItemRow[];
+    histories?: HistoryRow[];
   }
+
+  const HISTORY_META: Record<
+    HistoryAction,
+    { label: string; dot: string; badge: string }
+  > = {
+    CREATED: {
+      label: 'Pembuatan Request',
+      dot: 'bg-brand-500 text-white',
+      badge:
+        'border-brand-200 bg-brand-50 text-brand-700 dark:border-brand-500/30 dark:bg-brand-500/15 dark:text-brand-300'
+    },
+    UPDATED: {
+      label: 'Edit Data Jasa',
+      dot: 'bg-amber-500 text-white',
+      badge:
+        'border-amber-200 bg-amber-50 text-amber-700 dark:border-amber-500/30 dark:bg-amber-500/15 dark:text-amber-300'
+    },
+    INVOICED: {
+      label: 'Terbitkan Invoice',
+      dot: 'bg-sky-500 text-white',
+      badge:
+        'border-sky-200 bg-sky-50 text-sky-700 dark:border-sky-500/30 dark:bg-sky-500/15 dark:text-sky-300'
+    },
+    PAID: {
+      label: 'Pelunasan',
+      dot: 'bg-emerald-500 text-white',
+      badge:
+        'border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-500/30 dark:bg-emerald-500/15 dark:text-emerald-300'
+    }
+  };
 
   interface Options {
     nextCode: string;
@@ -131,7 +201,8 @@
     key: number;
     departDate: string;
     arrivalDate: string;
-    vehicleId: number | '';
+    vehicleId: number | '' | 'OTHER';
+    vehicleOtherType: string;
     driverText: string;
     customerName: string;
     reference: string;
@@ -180,6 +251,7 @@
   let saving = $state(false);
   let formError = $state('');
   let formDate = $state(new Date().toISOString().slice(0, 10));
+  let formPphPercent = $state<number | ''>('');
   let formNotes = $state('');
   let lines = $state<LineDraft[]>([]);
   let lineSeq = 0;
@@ -188,6 +260,14 @@
   let deleteTarget = $state<RequestRow | null>(null);
   let deleting = $state(false);
   let actionBusy = $state(false);
+
+  // Modal tandai lunas
+  let payTarget = $state<RequestRow | null>(null);
+  let payNumber = $state('');
+  let payMethod = $state<PaymentMethod>('TRANSFER');
+  let payDate = $state(new Date().toISOString().slice(0, 10));
+  let payError = $state('');
+  let paying = $state(false);
 
   // ---------- Derived ----------
   const years = $derived(
@@ -243,6 +323,13 @@
       : []
   );
   const invoiceTotal = $derived(invoiceItems.reduce((s, i) => s + i.amountRp, 0));
+  const invoicePphPercent = $derived(Number(activeDetail?.pphPercent ?? 0));
+  const invoicePphAmount = $derived(Math.round(invoiceTotal * (invoicePphPercent / 100)));
+  const invoiceGrandTotal = $derived(invoiceTotal + invoicePphAmount);
+  const receiptSubtotal = $derived(Number(activeDetail?.totalAmountRp ?? 0));
+  const receiptPphPercent = $derived(Number(activeDetail?.pphPercent ?? 0));
+  const receiptPphAmount = $derived(Math.round(receiptSubtotal * (receiptPphPercent / 100)));
+  const receiptGrandTotal = $derived(receiptSubtotal + receiptPphAmount);
   const invoiceSuffix = $derived.by(() => {
     const idx = detailCustomers.indexOf(invoiceCustomer);
     return idx >= 0 && detailCustomers.length > 1 ? `-${idx + 1}` : '';
@@ -280,6 +367,53 @@
       month: 'long',
       year: 'numeric'
     }).format(d);
+  }
+
+  function fmtDateTime(iso: string | null | undefined) {
+    if (!iso) return '—';
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return fmtDate(iso);
+    return new Intl.DateTimeFormat('id-ID', {
+      day: '2-digit',
+      month: 'short',
+      year: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit'
+    }).format(d);
+  }
+
+  function getTimeline(r: RequestRow): HistoryRow[] {
+    if (r.histories && r.histories.length > 0) return r.histories;
+    const rows: HistoryRow[] = [];
+    if (r.paidDate) {
+      rows.push({
+        id: -3,
+        action: 'PAID',
+        description: `Pelunasan invoice ${r.invoiceNumber ?? r.requestCode}${r.paymentNumber ? ` dengan no. pembayaran ${r.paymentNumber}` : ''}.`,
+        referenceNumber: r.paymentNumber,
+        actor: null,
+        createdAt: `${r.paidDate}T00:00:00`
+      });
+    }
+    if (r.invoiceDate || r.status === 'INVOICED' || r.status === 'PAID') {
+      rows.push({
+        id: -2,
+        action: 'INVOICED',
+        description: `Menerbitkan invoice ${r.invoiceNumber ?? r.requestCode}. Rekap dikunci.`,
+        referenceNumber: r.invoiceNumber,
+        actor: null,
+        createdAt: `${r.invoiceDate ?? r.requestDate}T00:00:00`
+      });
+    }
+    rows.push({
+      id: -1,
+      action: 'CREATED',
+      description: `Membuat request jasa ${r.requestCode} dengan ${r.itemCount} baris data.`,
+      referenceNumber: r.requestCode,
+      actor: r.creator,
+      createdAt: r.createdAt ?? `${r.requestDate}T00:00:00`
+    });
+    return rows;
   }
 
   const REFERENCE_TAGS = new Set([
@@ -753,6 +887,7 @@
       departDate: '',
       arrivalDate: '',
       vehicleId: '',
+      vehicleOtherType: '',
       driverText: '',
       customerName: '',
       reference: '',
@@ -769,6 +904,7 @@
   function openCreate() {
     editingId = null;
     formDate = new Date().toISOString().slice(0, 10);
+    formPphPercent = '';
     formNotes = '';
     lines = [newLine()];
     formError = '';
@@ -778,12 +914,17 @@
   function openEdit(r: RequestRow) {
     editingId = r.id;
     formDate = r.requestDate ?? new Date().toISOString().slice(0, 10);
+    formPphPercent = Number(r.pphPercent ?? 0) > 0 ? Number(r.pphPercent) : '';
     formNotes = r.notes ?? '';
     lines = r.items.map((i) =>
       newLine({
         departDate: i.departDate ?? '',
         arrivalDate: i.arrivalDate ?? '',
-        vehicleId: i.vehicleId ?? '',
+        vehicleId: i.vehicleId ?? (i.plateNumber?.startsWith('Unit Lainnya') ? 'OTHER' : ''),
+        vehicleOtherType:
+          !i.vehicleId && i.plateNumber?.startsWith('Unit Lainnya (') && i.plateNumber.endsWith(')')
+            ? i.plateNumber.slice('Unit Lainnya ('.length, -1)
+            : '',
         driverText: i.driverName ?? '',
         customerName: i.customerName,
         reference: sanitizeReferenceHtml(i.reference ?? ''),
@@ -840,6 +981,7 @@
     try {
       const payload = {
         requestDate: formDate,
+        pphPercent: Math.max(0, Math.min(100, Number(formPphPercent) || 0)),
         notes: formNotes.trim() || null,
         items: filled.map((l) => {
           const text = l.driverText.trim();
@@ -848,7 +990,14 @@
           return {
             departDate: l.departDate || null,
             arrivalDate: l.arrivalDate || null,
-            vehicleId: l.vehicleId === '' ? null : Number(l.vehicleId),
+            vehicleId:
+              l.vehicleId === '' || l.vehicleId === 'OTHER' ? null : Number(l.vehicleId),
+            vehicleName:
+              l.vehicleId === 'OTHER'
+                ? l.vehicleOtherType.trim()
+                  ? `Unit Lainnya (${l.vehicleOtherType.trim()})`
+                  : 'Unit Lainnya'
+                : null,
             driverId: matched?.id ?? null,
             driverName: matched ? null : text || null,
             customerName: l.customerName.trim(),
@@ -900,19 +1049,46 @@
     }
   }
 
-  async function markPaid(r: RequestRow) {
+  function openPayModal(r: RequestRow) {
+    payTarget = r;
+    payNumber = r.paymentNumber ?? '';
+    payMethod = r.paymentMethod ?? 'TRANSFER';
+    payDate = new Date().toISOString().slice(0, 10);
+    payError = '';
+  }
+
+  async function submitMarkPaid(e: SubmitEvent) {
+    e.preventDefault();
+    if (!payTarget) return;
+    const trimmed = payNumber.trim();
+    if (!trimmed) {
+      payError = 'Nomor pembayaran wajib diisi.';
+      return;
+    }
+    payError = '';
+    paying = true;
     actionBusy = true;
     try {
-      const updated = await api<RequestRow>(`/service-requests/${r.id}/mark-paid`, {
+      const updated = await api<RequestRow>(`/service-requests/${payTarget.id}/mark-paid`, {
         method: 'POST',
-        body: JSON.stringify({})
+        body: JSON.stringify({
+          paymentNumber: trimmed,
+          paymentMethod: payMethod,
+          paidDate: payDate || undefined
+        })
       });
       activeDetail = updated;
+      payTarget = null;
+      payNumber = '';
       await loadAll();
-      showToast(`${updated.invoiceNumber} ditandai lunas.`);
+      const methodLabel = updated.paymentMethod ? PAYMENT_METHOD_LABEL[updated.paymentMethod] : '';
+      showToast(
+        `${updated.invoiceNumber ?? updated.requestCode} ditandai lunas (${updated.paymentNumber}${methodLabel ? ` • ${methodLabel}` : ''}).`
+      );
     } catch (err) {
-      showToast(err instanceof Error ? err.message : 'Gagal menandai lunas.', 'error');
+      payError = err instanceof Error ? err.message : 'Gagal menandai lunas.';
     } finally {
+      paying = false;
       actionBusy = false;
     }
   }
@@ -946,7 +1122,8 @@
 
   function onKeydown(e: KeyboardEvent) {
     if (e.key !== 'Escape') return;
-    if (deleteTarget && !deleting) deleteTarget = null;
+    if (payTarget && !paying) payTarget = null;
+    else if (deleteTarget && !deleting) deleteTarget = null;
     else if (formOpen && !saving) formOpen = false;
   }
 
@@ -1244,6 +1421,11 @@
                 {/each}
               </select>
               <span class="inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-semibold {st.badge}"><span class="size-1.5 rounded-full {st.dot}"></span>{st.label}</span>
+              {#if d.status === 'PAID' && d.paymentNumber}
+                <span class="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 font-mono text-xs font-semibold text-emerald-700 dark:border-emerald-500/30 dark:bg-emerald-500/15 dark:text-emerald-300">
+                  <BadgeCheck class="size-3.5" /> No. Bayar: {d.paymentNumber}{#if d.paymentMethod} • {PAYMENT_METHOD_LABEL[d.paymentMethod]}{/if}
+                </span>
+              {/if}
             </div>
 
             <div class="flex flex-wrap items-center gap-2">
@@ -1256,8 +1438,13 @@
                 </button>
               {/if}
               {#if d.status === 'INVOICED' && auth.can('service_requests', 'approve')}
-                <button type="button" disabled={actionBusy} onclick={() => markPaid(d)} class="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 py-2 text-xs font-semibold text-white shadow-sm hover:bg-emerald-700 disabled:opacity-60">
+                <button type="button" disabled={actionBusy} onclick={() => openPayModal(d)} class="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 py-2 text-xs font-semibold text-white shadow-sm hover:bg-emerald-700 disabled:opacity-60">
                   {#if actionBusy}<LoaderCircle class="size-3.5 animate-spin" />{:else}<BadgeCheck class="size-3.5" />{/if} Tandai Lunas
+                </button>
+              {/if}
+              {#if d.status === 'PAID'}
+                <button type="button" onclick={() => printDoc('receipt')} class="inline-flex items-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2 text-xs font-semibold text-emerald-700 hover:bg-emerald-100 dark:border-emerald-500/30 dark:bg-emerald-500/15 dark:text-emerald-300">
+                  <Printer class="size-3.5" /> Cetak Bukti Pembayaran
                 </button>
               {/if}
               <button type="button" onclick={() => printDoc('rekap')} class="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"><Printer class="size-3.5 text-brand-600" /> Cetak Rekap</button>
@@ -1362,13 +1549,76 @@
           {/if}
         </div>
 
-        <!-- ============ AREA CETAK (hanya tampil saat print) ============ -->
-        <div class="hidden text-black print:block {printMode === 'rekap' ? 'print-rekap' : 'print-invoice'}">
-          <div class="border-b-2 border-black pb-2">
-            <h1 class="text-base font-extrabold tracking-wide uppercase">{COMPANY.name}</h1>
-            <p class="text-[11px]">{COMPANY.address}</p>
-            <p class="text-[11px]">{COMPANY.phone}</p>
+        <!-- Riwayat Aktivitas -->
+        {@const timeline = getTimeline(d)}
+        <div class="no-print overflow-hidden rounded-3xl border border-slate-200/80 bg-white shadow-xs dark:border-slate-800 dark:bg-slate-900">
+          <div class="flex items-center justify-between border-b border-slate-100 px-5 py-4 dark:border-slate-800">
+            <div class="flex items-center gap-2.5">
+              <div class="flex size-9 items-center justify-center rounded-xl bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300">
+                <History class="size-4" />
+              </div>
+              <div>
+                <h3 class="text-sm font-bold text-slate-900 dark:text-white">Riwayat Aktivitas</h3>
+                <p class="text-[11px] text-slate-400">Jejak pembuatan, perubahan data, penerbitan invoice, hingga pelunasan</p>
+              </div>
+            </div>
+            <span class="rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-bold text-slate-600 dark:bg-slate-800 dark:text-slate-300">
+              {timeline.length} aktivitas
+            </span>
           </div>
+          <div class="p-5">
+            <ol class="relative space-y-5 border-l-2 border-slate-200 pl-6 dark:border-slate-700/80">
+              {#each timeline as h (h.id)}
+                {@const meta = HISTORY_META[h.action]}
+                <li class="relative">
+                  <span class="absolute -left-[35px] flex size-6 items-center justify-center rounded-full shadow-xs ring-4 ring-white dark:ring-slate-900 {meta.dot}">
+                    {#if h.action === 'CREATED'}
+                      <Plus class="size-3" />
+                    {:else if h.action === 'UPDATED'}
+                      <Pencil class="size-3" />
+                    {:else if h.action === 'INVOICED'}
+                      <Receipt class="size-3" />
+                    {:else}
+                      <BadgeCheck class="size-3" />
+                    {/if}
+                  </span>
+                  <div class="flex flex-col gap-1.5 rounded-2xl border border-slate-100 bg-slate-50/70 p-3.5 sm:flex-row sm:items-start sm:justify-between dark:border-slate-800 dark:bg-slate-800/40">
+                    <div class="min-w-0 space-y-1">
+                      <div class="flex flex-wrap items-center gap-2">
+                        <span class="inline-flex items-center rounded-full border px-2 py-0.5 text-[11px] font-semibold {meta.badge}">
+                          {meta.label}
+                        </span>
+                        {#if h.referenceNumber}
+                          <span class="rounded-md border border-slate-200 bg-white px-2 py-0.5 font-mono text-[11px] font-semibold text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200">
+                            {h.referenceNumber}
+                          </span>
+                        {/if}
+                      </div>
+                      <p class="text-xs leading-relaxed text-slate-700 dark:text-slate-200">{h.description}</p>
+                      <p class="inline-flex items-center gap-1 text-[11px] text-slate-400">
+                        <User class="size-3" />
+                        <span>{h.actor?.name ?? 'Sistem'}</span>
+                      </p>
+                    </div>
+                    <time class="shrink-0 text-[11px] font-medium whitespace-nowrap text-slate-400">
+                      {fmtDateTime(h.createdAt)}
+                    </time>
+                  </div>
+                </li>
+              {/each}
+            </ol>
+          </div>
+        </div>
+
+        <!-- ============ AREA CETAK (hanya tampil saat print) ============ -->
+        <div class="hidden text-black print:block {printMode === 'rekap' ? 'print-rekap' : printMode === 'receipt' ? 'print-receipt' : 'print-invoice'}">
+          {#if printMode !== 'receipt'}
+            <div class="border-b-2 border-black pb-2">
+              <h1 class="text-base font-extrabold tracking-wide uppercase">{COMPANY.name}</h1>
+              <p class="text-[11px]">{COMPANY.address}</p>
+              <p class="text-[11px]">{COMPANY.phone}</p>
+            </div>
+          {/if}
 
           {#if printMode === 'rekap'}
             <div class="my-3 text-center">
@@ -1417,7 +1667,7 @@
               <div><p>DI SETUJUI</p><div class="h-14"></div><p class="font-bold underline">VICTOR P. S.</p></div>
               <div><p>DI KETAHUI</p><div class="h-14"></div><p class="font-bold underline">MAYA ASTUTI</p></div>
             </div>
-          {:else}
+          {:else if printMode === 'invoice'}
             <div class="my-3 flex items-start justify-between">
               <div>
                 <h2 class="text-lg font-extrabold tracking-wide uppercase">Invoice</h2>
@@ -1435,39 +1685,202 @@
             <table class="w-full border-collapse border border-black text-[10px]">
               <thead>
                 <tr class="bg-slate-100">
-                  {#each ['No', 'Tanggal', 'Unit', 'Tujuan / Referensi', 'Qty', 'Satuan', 'Harga', 'Jumlah'] as h (h)}
-                    <th class="border border-black px-1.5 py-1 text-left">{h}</th>
-                  {/each}
+                  <th class="w-px border border-black px-1.5 py-1 text-center whitespace-nowrap">No</th>
+                  <th class="w-px border border-black px-1.5 py-1 text-left whitespace-nowrap">Tanggal</th>
+                  <th class="border border-black px-1.5 py-1 text-left">Tujuan / Referensi</th>
+                  <th class="w-px border border-black px-1.5 py-1 text-right whitespace-nowrap">Qty</th>
+                  <th class="w-px border border-black px-1.5 py-1 text-right whitespace-nowrap">Harga Satuan</th>
+                  <th class="w-px border border-black px-1.5 py-1 text-right whitespace-nowrap">Jumlah</th>
                 </tr>
               </thead>
               <tbody>
                 {#each invoiceItems as it, i (it.id)}
                   <tr class="align-top">
-                    <td class="border border-black px-1.5 py-1 text-center">{i + 1}</td>
-                    <td class="border border-black px-1.5 py-1 whitespace-nowrap">{fmtDate(it.departDate)}</td>
-                    <td class="border border-black px-1.5 py-1 whitespace-nowrap">{it.plateNumber ?? '-'}</td>
+                    <td class="w-px border border-black px-1.5 py-1 text-center whitespace-nowrap">{i + 1}</td>
+                    <td class="w-px border border-black px-1.5 py-1 whitespace-nowrap">{fmtDate(it.departDate)}</td>
                     <td class="border border-black px-1.5 py-1">
                       <p class="font-semibold">{it.destination}</p>
                       {#if it.reference}<div class="reference-content text-[9px] text-slate-600">{@html sanitizeReferenceHtml(it.reference)}</div>{/if}
                     </td>
-                    <td class="border border-black px-1.5 py-1 text-right">{fmtNum(it.qty)}</td>
-                    <td class="border border-black px-1.5 py-1">{it.unit}</td>
-                    <td class="border border-black px-1.5 py-1 text-right whitespace-nowrap">{fmtRp(it.price)}</td>
-                    <td class="border border-black px-1.5 py-1 text-right whitespace-nowrap">{fmtRp(it.amountRp)}</td>
+                    <td class="w-px border border-black px-1.5 py-1 text-right whitespace-nowrap">{fmtNum(it.qty)} {it.unit}</td>
+                    <td class="w-px border border-black px-1.5 py-1 text-right whitespace-nowrap">{fmtRp(it.price)}</td>
+                    <td class="w-px border border-black px-1.5 py-1 text-right whitespace-nowrap">{fmtRp(it.amountRp)}</td>
                   </tr>
                 {/each}
               </tbody>
               <tfoot>
+                <tr class="font-semibold">
+                  <td colspan="5" class="border border-black px-1.5 py-1 text-right">TOTAL JUMLAH</td>
+                  <td class="w-px border border-black px-1.5 py-1 text-right whitespace-nowrap">{fmtRp(invoiceTotal)}</td>
+                </tr>
+                <tr class="font-semibold">
+                  <td colspan="5" class="border border-black px-1.5 py-1 text-right">PPh - Pasal 4 ({fmtNum(invoicePphPercent)}%)</td>
+                  <td class="w-px border border-black px-1.5 py-1 text-right whitespace-nowrap">{fmtRp(invoicePphAmount)}</td>
+                </tr>
                 <tr class="bg-slate-100 font-bold">
-                  <td colspan="7" class="border border-black px-1.5 py-1 text-right">TOTAL TAGIHAN</td>
-                  <td class="border border-black px-1.5 py-1 text-right whitespace-nowrap">{fmtRp(invoiceTotal)}</td>
+                  <td colspan="5" class="border border-black px-1.5 py-1 text-right">TOTAL TAGIHAN</td>
+                  <td class="w-px border border-black px-1.5 py-1 text-right whitespace-nowrap">{fmtRp(invoiceGrandTotal)}</td>
                 </tr>
               </tfoot>
             </table>
-            <p class="mt-2 text-[11px] italic"><span class="font-semibold not-italic">Terbilang:</span> {terbilang(invoiceTotal)}</p>
+            <p class="mt-2 text-[11px] italic"><span class="font-semibold not-italic">Terbilang:</span> {terbilang(invoiceGrandTotal)}</p>
+            <div class="mt-4 rounded border border-slate-400 p-2.5 text-[10px] leading-relaxed">
+              <p class="font-bold uppercase">Metode Pembayaran:</p>
+              <p class="mt-1"><span class="font-semibold">Cash:</span> Bisa datang langsung ke Office PT. SEMESTA JAYA TRANSPORT, Jalan. Sentosa No. 91B RT. 35 Kel. Sungai Pinang Dalam, Kec. Sungai Pinang Kota Samarinda Provinsi Kalimantan Timur.</p>
+              <p class="mt-1"><span class="font-semibold">Transfer ke:</span> PT. SEMESTA JAYA TRANSPORT, Bank BCA Cabang Slamet Riyadi, Samarinda, No. Rekening <span class="font-mono font-bold">513-5309009</span>.</p>
+              <p class="mt-1">Konfirmasi pembayaran harap menghubungi <span class="font-semibold">0821 5628 6588</span> a/n Maya Astuti atau <span class="font-semibold">0852 4972 1123</span> a/n Victor Prawira Siregar.</p>
+              <p class="mt-2 border-t border-slate-300 pt-1.5">Untuk pertanyaan lebih lanjut dapat menghubungi: <span class="font-semibold">0821 5628 6588</span> a/n Maya Astuti.</p>
+            </div>
             <div class="mt-10 grid grid-cols-2 text-center text-[10.5px]">
               <div></div>
               <div><p>Samarinda, {fmtLongDate(d.invoiceDate ?? d.requestDate)}</p><p>Hormat kami,</p><div class="h-16"></div><p class="font-bold underline">{COMPANY.name}</p></div>
+            </div>
+          {:else}
+            <!-- BUKTI PEMBAYARAN / OFFICIAL RECEIPT -->
+            <div class="flex w-full flex-col bg-white text-slate-900 print:m-0 print:min-h-[250mm] print:rounded-none print:border-0 print:p-0">
+              <!-- Kop Surat & Judul -->
+              <div class="flex items-start justify-between border-b-2 border-slate-900 pb-4">
+                <div>
+                  <h1 class="text-base font-black tracking-wide text-slate-900 uppercase">{COMPANY.name}</h1>
+                  <p class="mt-0.5 text-[10.5px] font-medium text-slate-600">Jasa Transportasi &amp; Logistik</p>
+                  <p class="mt-1 text-[10px] text-slate-600">{COMPANY.address}</p>
+                  <p class="text-[10px] text-slate-600">{COMPANY.phone}</p>
+                </div>
+                <div class="text-right">
+                  <p class="text-lg font-black tracking-wider text-slate-900 uppercase">Bukti Pembayaran</p>
+                  <p class="text-[9.5px] font-semibold tracking-[0.2em] text-slate-500 uppercase">Official Payment Receipt</p>
+                  <div class="mt-2 inline-block rounded border-2 border-emerald-700 px-3 py-0.5 text-[11px] font-black tracking-[0.22em] text-emerald-700 uppercase">
+                    LUNAS
+                  </div>
+                </div>
+              </div>
+
+              <!-- Info Transaksi -->
+              <div class="mt-4 grid grid-cols-2 gap-4 rounded border border-slate-200 bg-slate-50 p-3.5 text-[10.5px]">
+                <div class="space-y-1.5">
+                  <div class="flex gap-2">
+                    <span class="w-32 shrink-0 text-slate-500">No. Pembayaran</span>
+                    <span class="font-mono font-bold text-slate-900">: {d.paymentNumber ?? '—'}</span>
+                  </div>
+                  <div class="flex gap-2">
+                    <span class="w-32 shrink-0 text-slate-500">Tanggal Bayar</span>
+                    <span class="font-semibold text-slate-900">: {fmtLongDate(d.paidDate ?? d.requestDate)}</span>
+                  </div>
+                  <div class="flex gap-2">
+                    <span class="w-32 shrink-0 text-slate-500">Metode Pembayaran</span>
+                    <span class="font-bold text-slate-900">: {d.paymentMethod ? PAYMENT_METHOD_LABEL[d.paymentMethod] : '—'}</span>
+                  </div>
+                </div>
+                <div class="space-y-1.5">
+                  <div class="flex gap-2">
+                    <span class="w-32 shrink-0 text-slate-500">No. Invoice</span>
+                    <span class="font-mono font-bold text-slate-900">: {d.invoiceNumber ?? d.requestCode}</span>
+                  </div>
+                  <div class="flex gap-2">
+                    <span class="w-32 shrink-0 text-slate-500">Ref. Rekap</span>
+                    <span class="font-mono font-semibold text-slate-900">: {d.requestCode}</span>
+                  </div>
+                  <div class="flex gap-2">
+                    <span class="w-32 shrink-0 text-slate-500">Periode Layanan</span>
+                    <span class="font-semibold text-slate-900">: {MONTHS[d.periodMonth - 1]} {d.requestYear}</span>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Diterima Dari & Terbilang -->
+              <div class="mt-4 space-y-2.5 text-[11px]">
+                <div class="flex items-start border-b border-dashed border-slate-300 pb-2">
+                  <span class="w-40 shrink-0 font-semibold text-slate-600">Telah diterima dari</span>
+                  <span class="grow font-bold text-slate-900 uppercase">: {d.customers.join(', ')}</span>
+                </div>
+                <div class="flex items-start border-b border-dashed border-slate-300 pb-2">
+                  <span class="w-40 shrink-0 font-semibold text-slate-600">Uang sejumlah</span>
+                  <span class="grow font-semibold italic text-slate-800">: {terbilang(receiptGrandTotal)}</span>
+                </div>
+                <div class="flex items-center justify-between rounded border border-slate-900 bg-slate-900/5 px-4 py-2.5">
+                  <span class="text-[11px] font-bold tracking-wider text-slate-700 uppercase">Jumlah Diterima</span>
+                  <span class="font-mono text-lg font-black text-slate-900">{fmtRp(receiptGrandTotal)}</span>
+                </div>
+              </div>
+
+              <!-- Rincian Pembayaran -->
+              <div class="mt-4">
+                <p class="mb-1.5 text-[10px] font-bold tracking-wider text-slate-600 uppercase">Untuk Pembayaran Jasa Transportasi:</p>
+                <table class="w-full border-collapse border border-slate-400 text-[9.5px]">
+                  <thead>
+                    <tr class="bg-slate-100 text-slate-800">
+                      <th class="border border-slate-400 px-1.5 py-1 text-center">No</th>
+                      <th class="border border-slate-400 px-1.5 py-1 text-left">Tanggal</th>
+                      <th class="border border-slate-400 px-1.5 py-1 text-left">Tujuan / Referensi</th>
+                      <th class="border border-slate-400 px-1.5 py-1 text-right">Qty</th>
+                      <th class="border border-slate-400 px-1.5 py-1 text-right">Harga Satuan</th>
+                      <th class="border border-slate-400 px-1.5 py-1 text-right">Jumlah</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {#each d.items as it, i (it.id)}
+                      <tr class="align-top">
+                        <td class="border border-slate-400 px-1.5 py-1 text-center">{i + 1}</td>
+                        <td class="border border-slate-400 px-1.5 py-1 whitespace-nowrap">{fmtDate(it.departDate)}</td>
+                        <td class="border border-slate-400 px-1.5 py-1">
+                          <p class="font-semibold">{it.destination}</p>
+                          {#if it.reference}<div class="reference-content text-[9px] text-slate-600">{@html sanitizeReferenceHtml(it.reference)}</div>{/if}
+                        </td>
+                        <td class="border border-slate-400 px-1.5 py-1 text-right whitespace-nowrap">{fmtNum(it.qty)} {it.unit}</td>
+                        <td class="border border-slate-400 px-1.5 py-1 text-right whitespace-nowrap">{fmtRp(it.price)}</td>
+                        <td class="border border-slate-400 px-1.5 py-1 text-right whitespace-nowrap font-semibold">{fmtRp(it.amountRp)}</td>
+                      </tr>
+                    {/each}
+                  </tbody>
+                  <tfoot>
+                    <tr class="font-semibold">
+                      <td colspan="5" class="border border-slate-400 px-1.5 py-1 text-right uppercase">Total Jumlah</td>
+                      <td class="border border-slate-400 px-1.5 py-1 text-right whitespace-nowrap">{fmtRp(receiptSubtotal)}</td>
+                    </tr>
+                    <tr class="font-semibold">
+                      <td colspan="5" class="border border-slate-400 px-1.5 py-1 text-right">PPh - Pasal 4 ({fmtNum(receiptPphPercent)}%)</td>
+                      <td class="border border-slate-400 px-1.5 py-1 text-right whitespace-nowrap">{fmtRp(receiptPphAmount)}</td>
+                    </tr>
+                    <tr class="bg-slate-100 font-bold">
+                      <td colspan="5" class="border border-slate-400 px-1.5 py-1.5 text-right uppercase">Total Tagihan</td>
+                      <td class="border border-slate-400 px-1.5 py-1.5 text-right whitespace-nowrap">{fmtRp(receiptGrandTotal)}</td>
+                    </tr>
+                    <tr class="bg-slate-200 font-black">
+                      <td colspan="5" class="border border-slate-400 px-1.5 py-1.5 text-right uppercase">Total Dibayar</td>
+                      <td class="border border-slate-400 px-1.5 py-1.5 text-right whitespace-nowrap">{fmtRp(receiptGrandTotal)}</td>
+                    </tr>
+                  </tfoot>
+                </table>
+              </div>
+
+              {#if d.notes}
+                <div class="mt-3 rounded border border-slate-200 bg-slate-50 px-3 py-2 text-[9.5px] text-slate-700">
+                  <span class="font-bold">Catatan:</span> {d.notes}
+                </div>
+              {/if}
+
+              <!-- Tanda Tangan -->
+              <div class="mt-8 grid grid-cols-2 gap-8 text-center text-[10.5px]">
+                <div>
+                  <p class="text-slate-600">Diserahkan oleh,</p>
+                  <p class="font-semibold text-slate-800">Pihak Pembayar / Customer</p>
+                  <div class="h-16"></div>
+                  <p class="mx-auto w-48 border-t border-slate-800 pt-1 text-[10px] text-slate-500">( .......................................... )</p>
+                </div>
+                <div>
+                  <p class="text-slate-600">Samarinda, {fmtLongDate(d.paidDate ?? d.requestDate)}</p>
+                  <p class="font-semibold text-slate-800">Diterima oleh, {COMPANY.name}</p>
+                  <div class="h-16"></div>
+                  <p class="mx-auto w-52 border-t border-slate-800 pt-1 font-bold text-slate-900">{auth.user?.name ?? 'Admin'}</p>
+                  <p class="text-[9.5px] font-medium text-slate-600">{getRoleLabel(auth.user?.role)}</p>
+                </div>
+              </div>
+
+              <!-- Footer Dokumen -->
+              <div class="mt-auto flex items-center justify-between border-t border-slate-200 pt-2 text-[8.5px] text-slate-400">
+                <span>Dokumen ini merupakan bukti pembayaran resmi yang sah dari {COMPANY.name}.</span>
+                <span class="font-mono">Dicetak: {fmtDateTime(new Date().toISOString())}</span>
+              </div>
             </div>
           {/if}
 
@@ -1493,6 +1906,16 @@
 
     .print-invoice {
       page: invoice-portrait;
+    }
+
+    @page receipt-portrait {
+      size: A4 portrait;
+      margin: 8mm;
+    }
+
+    .print-receipt {
+      page: receipt-portrait;
+      width: 100%;
     }
 
     .reference-editor:empty::before {
@@ -1599,8 +2022,15 @@
                           <select id="vehicle-{line.key}" bind:value={line.vehicleId} class="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm focus:border-brand-400 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-white">
                             <option value="">Pilih unit</option>
                             {#each options.vehicles as v (v.id)}<option value={v.id}>{v.plateNumber}</option>{/each}
+                            <option value="OTHER">Unit Lainnya</option>
                           </select>
                         </div>
+                        {#if line.vehicleId === 'OTHER'}
+                          <div>
+                            <label for="vehicle-other-{line.key}" class="mb-1.5 block text-xs font-semibold text-slate-600 dark:text-slate-300">Jenis Kendaraan</label>
+                            <input id="vehicle-other-{line.key}" type="text" placeholder="Contoh: Pickup / Engkel" bind:value={line.vehicleOtherType} class="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm focus:border-brand-400 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-white" />
+                          </div>
+                        {/if}
                         <div>
                           <label for="driver-{line.key}" class="mb-1.5 block text-xs font-semibold text-slate-600 dark:text-slate-300">Driver</label>
                           <input id="driver-{line.key}" type="text" list="dl-drivers" placeholder="Nama driver" bind:value={line.driverText} class="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm focus:border-brand-400 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-white" />
@@ -1669,10 +2099,10 @@
 
                     <div class="border-t border-slate-100 pt-4 dark:border-slate-800">
                       <p class="mb-3 text-[10px] font-bold tracking-[0.12em] text-slate-400 uppercase">Rincian Biaya</p>
-                      <div class="grid items-end gap-3 sm:grid-cols-2 xl:grid-cols-5">
+                      <div class="grid items-end gap-3 sm:grid-cols-2 xl:grid-cols-6">
                         <div>
                           <label for="qty-{line.key}" class="mb-1.5 block text-xs font-semibold text-slate-600 dark:text-slate-300">Qty</label>
-                          <input id="qty-{line.key}" type="number" min="0" step="any" bind:value={line.qty} class="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-right text-sm tabular-nums focus:border-brand-400 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-white" />
+                          <input id="qty-{line.key}" type="number" min="0" step="any" bind:value={line.qty} onfocus={(e) => e.currentTarget.select()} class="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-right text-sm tabular-nums focus:border-brand-400 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-white" />
                         </div>
                         <div>
                           <label for="unit-{line.key}" class="mb-1.5 block text-xs font-semibold text-slate-600 dark:text-slate-300">Satuan</label>
@@ -1685,6 +2115,10 @@
                         <div>
                           <p class="mb-1.5 text-xs font-semibold text-slate-600 dark:text-slate-300">Ongkir</p>
                           <RupiahInput ariaLabel="Ongkir permintaan {idx + 1}" bind:value={line.shippingCostRp} />
+                        </div>
+                        <div>
+                          <label for="pph-{line.key}" class="mb-1.5 block text-xs font-semibold text-slate-600 dark:text-slate-300">PPh - Pasal 4 (%)</label>
+                          <input id="pph-{line.key}" type="number" min="0" max="100" step="0.01" placeholder="0" bind:value={formPphPercent} class="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-right text-sm tabular-nums focus:border-brand-400 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-white" />
                         </div>
                         <div class="rounded-xl bg-emerald-50 px-3 py-2.5 dark:bg-emerald-500/10">
                           <p class="text-[11px] font-semibold text-emerald-700 dark:text-emerald-300">Jumlah</p>
@@ -1717,6 +2151,113 @@
         </div>
       </form>
     </div>
+  </div>
+{/if}
+
+<!-- ============ MODAL TANDAI LUNAS ============ -->
+{#if payTarget}
+  <div transition:fade={{ duration: 150 }} class="no-print fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-sm" role="dialog" aria-modal="true" aria-label="Tandai lunas invoice">
+    <form onsubmit={submitMarkPaid} transition:scale={{ start: 0.96, duration: 160 }} class="w-full max-w-md overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-2xl dark:border-slate-800 dark:bg-slate-900">
+      <div class="flex items-start justify-between border-b border-slate-100 px-6 py-4 dark:border-slate-800">
+        <div class="flex items-start gap-3">
+          <div class="flex size-11 shrink-0 items-center justify-center rounded-2xl bg-emerald-50 text-emerald-600 dark:bg-emerald-500/15 dark:text-emerald-400">
+            <BadgeCheck class="size-5" />
+          </div>
+          <div>
+            <h3 class="text-base font-bold text-slate-900 dark:text-white">Tandai Lunas</h3>
+            <p class="mt-0.5 font-mono text-xs font-semibold text-slate-500 dark:text-slate-400">{payTarget.invoiceNumber ?? payTarget.requestCode}</p>
+          </div>
+        </div>
+        <button type="button" disabled={paying} onclick={() => (payTarget = null)} class="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-600 dark:hover:bg-slate-800" aria-label="Tutup modal">
+          <X class="size-4" />
+        </button>
+      </div>
+
+      <div class="space-y-4 px-6 py-5">
+        <div class="rounded-2xl border border-emerald-200/70 bg-emerald-50/70 px-4 py-3 dark:border-emerald-500/20 dark:bg-emerald-500/10">
+          <p class="text-[11px] font-semibold text-emerald-700 dark:text-emerald-300">Total Tagihan</p>
+          <p class="mt-0.5 text-lg font-bold tabular-nums text-emerald-800 dark:text-emerald-200">{fmtRp(payTarget.totalAmountRp)}</p>
+        </div>
+
+        {#if payError}
+          <div class="flex items-center gap-2 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs font-medium text-red-700 dark:border-red-500/30 dark:bg-red-500/10 dark:text-red-300">
+            <TriangleAlert class="size-3.5 shrink-0" />
+            <span>{payError}</span>
+          </div>
+        {/if}
+
+        <div>
+          <label for="payment-number" class="mb-1.5 block text-xs font-semibold text-slate-700 dark:text-slate-300">
+            Nomor Pembayaran <span class="text-red-500">*</span>
+          </label>
+          <input
+            id="payment-number"
+            type="text"
+            maxlength="100"
+            required
+            placeholder="Contoh: PAY/2026/001 atau no. referensi transfer"
+            bind:value={payNumber}
+            class="w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-emerald-500 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-white dark:focus:bg-slate-900"
+          />
+        </div>
+
+        <div>
+          <span class="mb-1.5 block text-xs font-semibold text-slate-700 dark:text-slate-300">
+            Metode Pembayaran <span class="text-red-500">*</span>
+          </span>
+          <div class="grid grid-cols-2 gap-2.5" role="radiogroup" aria-label="Metode pembayaran">
+            <button
+              type="button"
+              role="radio"
+              aria-checked={payMethod === 'CASH'}
+              onclick={() => (payMethod = 'CASH')}
+              class="flex items-center justify-center gap-2 rounded-xl border px-3.5 py-2.5 text-sm font-semibold transition
+                {payMethod === 'CASH'
+                  ? 'border-emerald-500 bg-emerald-50 text-emerald-700 ring-1 ring-emerald-500/30 dark:border-emerald-400 dark:bg-emerald-500/15 dark:text-emerald-300'
+                  : 'border-slate-200 bg-slate-50 text-slate-600 hover:bg-white dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300'}"
+            >
+              <Banknote class="size-4" />
+              <span>Cash</span>
+            </button>
+            <button
+              type="button"
+              role="radio"
+              aria-checked={payMethod === 'TRANSFER'}
+              onclick={() => (payMethod = 'TRANSFER')}
+              class="flex items-center justify-center gap-2 rounded-xl border px-3.5 py-2.5 text-sm font-semibold transition
+                {payMethod === 'TRANSFER'
+                  ? 'border-emerald-500 bg-emerald-50 text-emerald-700 ring-1 ring-emerald-500/30 dark:border-emerald-400 dark:bg-emerald-500/15 dark:text-emerald-300'
+                  : 'border-slate-200 bg-slate-50 text-slate-600 hover:bg-white dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300'}"
+            >
+              <Landmark class="size-4" />
+              <span>Transfer</span>
+            </button>
+          </div>
+        </div>
+
+        <div>
+          <label for="payment-date" class="mb-1.5 block text-xs font-semibold text-slate-700 dark:text-slate-300">
+            Tanggal Pembayaran
+          </label>
+          <input
+            id="payment-date"
+            type="date"
+            bind:value={payDate}
+            class="w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-sm text-slate-900 focus:border-emerald-500 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-white dark:focus:bg-slate-900"
+          />
+        </div>
+      </div>
+
+      <div class="flex justify-end gap-2 border-t border-slate-100 bg-slate-50/70 px-6 py-4 dark:border-slate-800 dark:bg-slate-900/60">
+        <button type="button" disabled={paying} onclick={() => (payTarget = null)} class="rounded-xl border border-slate-200 bg-white px-4 py-2 text-sm font-semibold text-slate-600 hover:bg-slate-50 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300">
+          Batal
+        </button>
+        <button type="submit" disabled={paying} class="inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-5 py-2 text-sm font-semibold text-white shadow-sm hover:bg-emerald-700 disabled:opacity-60">
+          {#if paying}<LoaderCircle class="size-4 animate-spin" />{:else}<BadgeCheck class="size-4" />{/if}
+          Simpan Pelunasan
+        </button>
+      </div>
+    </form>
   </div>
 {/if}
 

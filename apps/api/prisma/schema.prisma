@@ -25,6 +25,11 @@ enum SpjStatus {
   CLOSED
 }
 
+enum EngineType {
+  DIESEL
+  GASOLINE
+}
+
 enum FuelCategory {
   HOME
   GO
@@ -42,6 +47,18 @@ enum ServiceRequestStatus {
   DRAFT
   INVOICED
   PAID
+}
+
+enum ServiceRequestHistoryAction {
+  CREATED
+  UPDATED
+  INVOICED
+  PAID
+}
+
+enum ServiceRequestPaymentMethod {
+  CASH
+  TRANSFER
 }
 
 enum GpsEventType {
@@ -88,11 +105,16 @@ model Menu {
 }
 
 model Vehicle {
-  id                  Int       @id @default(autoincrement())
-  vehicleCode         String    @unique @map("vehicle_code") @db.VarChar(30)
-  plateNumber         String    @unique @map("plate_number") @db.VarChar(25)
-  vehicleType         String    @map("vehicle_type") @db.VarChar(50)
-  acquisitionYear     Int?      @map("acquisition_year") @db.Year
+  id                  Int        @id @default(autoincrement())
+  vehicleCode         String     @unique @map("vehicle_code") @db.VarChar(30)
+  plateNumber         String     @unique @map("plate_number") @db.VarChar(25)
+  vehicleType         String     @map("vehicle_type") @db.VarChar(50)
+  brand               String?    @db.VarChar(80)
+  model               String?    @db.VarChar(100)
+  engineType          EngineType @default(DIESEL) @map("engine_type")
+  acquisitionYear     Int?       @map("acquisition_year") @db.Year
+  acquisitionDate     DateTime?  @map("acquisition_date") @db.Date
+  productionDate      DateTime?  @map("production_date") @db.Date
   currentKm           Int       @default(0) @map("current_km")
   currentFuelStock    Decimal   @default(0.0000) @map("current_fuel_stock") @db.Decimal(10, 4)
   currentFuelAvgPrice Decimal   @default(0.00) @map("current_fuel_avg_price") @db.Decimal(12, 2)
@@ -161,8 +183,9 @@ model User {
   approvedSpjs           SpjOrder[]         @relation("SpjApprovedBy")
   createdFuelLogs        FuelLog[]
   createdExpenses        TripExpense[]
-  createdServices        VehicleService[]
-  createdServiceRequests ServiceRequest[]
+  createdServices         VehicleService[]
+  createdServiceRequests  ServiceRequest[]
+  serviceRequestHistories ServiceRequestHistory[]
 
   @@map("users")
 }
@@ -402,6 +425,7 @@ model VehicleService {
   serviceDate     DateTime @map("service_date") @db.Date
   odometerKm      Int?     @map("odometer_km")
   description     String   @db.Text
+  replacedParts   Json?    @map("replaced_parts")
   workshopName    String?  @map("workshop_name") @db.VarChar(150)
   invoiceNumber   String?  @map("invoice_number") @db.VarChar(100)
   amountRp        Decimal  @map("amount_rp") @db.Decimal(15, 2)
@@ -457,18 +481,38 @@ model ServiceRequest {
   status        ServiceRequestStatus @default(DRAFT)
   invoiceNumber String?              @unique @map("invoice_number") @db.VarChar(60)
   invoiceDate   DateTime?            @map("invoice_date") @db.Date
-  paidDate      DateTime?            @map("paid_date") @db.Date
+  paidDate      DateTime?                    @map("paid_date") @db.Date
+  paymentNumber String?                      @map("payment_number") @db.VarChar(100)
+  paymentMethod ServiceRequestPaymentMethod? @map("payment_method")
+  pphPercent    Decimal                      @default(0.00) @map("pph_percent") @db.Decimal(5, 2)
   notes         String?              @db.Text
   createdBy     Int                  @map("created_by")
   createdAt     DateTime             @default(now()) @map("created_at") @db.Timestamp(0)
   updatedAt     DateTime             @updatedAt @map("updated_at") @db.Timestamp(0)
 
-  creator User                 @relation(fields: [createdBy], references: [id])
-  items   ServiceRequestItem[]
+  creator   User                    @relation(fields: [createdBy], references: [id])
+  items     ServiceRequestItem[]
+  histories ServiceRequestHistory[]
 
   @@unique([requestYear, requestNumber], map: "uq_service_request_year_number")
   @@index([status], map: "idx_service_request_status")
   @@map("service_requests")
+}
+
+model ServiceRequestHistory {
+  id              Int                         @id @default(autoincrement())
+  requestId       Int                         @map("request_id")
+  action          ServiceRequestHistoryAction
+  description     String                      @db.Text
+  referenceNumber String?                     @map("reference_number") @db.VarChar(100)
+  actorId         Int?                        @map("actor_id")
+  createdAt       DateTime                    @default(now()) @map("created_at") @db.Timestamp(0)
+
+  request ServiceRequest @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  actor   User?          @relation(fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@index([requestId, createdAt], map: "idx_srh_request_time")
+  @@map("service_request_histories")
 }
 
 model ServiceRequestItem {
@@ -478,6 +522,7 @@ model ServiceRequestItem {
   departDate     DateTime? @map("depart_date") @db.Date
   arrivalDate    DateTime? @map("arrival_date") @db.Date
   vehicleId      Int?      @map("vehicle_id")
+  vehicleName    String?   @map("vehicle_name") @db.VarChar(120)
   driverId       Int?      @map("driver_id")
   driverName     String?   @map("driver_name") @db.VarChar(120)
   customerName   String    @map("customer_name") @db.VarChar(255)

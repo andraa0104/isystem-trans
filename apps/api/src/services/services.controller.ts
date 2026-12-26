@@ -19,6 +19,7 @@ import {
   CreateVehicleServiceDto,
   UpdateVehicleServiceDto,
 } from './dto/service.dto';
+import { MaintenanceAiService } from './maintenance-ai.service';
 import { ServicesService } from './services.service';
 
 interface AuthReq {
@@ -36,7 +37,10 @@ const uploadOptions = {
 @UseGuards(JwtAuthGuard)
 @Controller('services')
 export class ServicesController {
-  constructor(private readonly servicesService: ServicesService) {}
+  constructor(
+    private readonly servicesService: ServicesService,
+    private readonly maintenanceAiService: MaintenanceAiService,
+  ) {}
 
   @Get()
   async findAll(@Req() req: AuthReq) {
@@ -48,6 +52,12 @@ export class ServicesController {
   async getFormOptions(@Req() req: AuthReq) {
     await this.servicesService.verifyPermission(req.user, 'canView');
     return this.servicesService.getFormOptions();
+  }
+
+  @Get('recommendations')
+  async getAiRecommendations(@Req() req: AuthReq) {
+    await this.servicesService.verifyPermission(req.user, 'canView');
+    return this.maintenanceAiService.getAiRecommendations();
   }
 
   @Post()

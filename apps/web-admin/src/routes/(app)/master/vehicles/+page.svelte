@@ -31,8 +31,28 @@
   } from '@lucide/svelte';
 
   const API_BASE = import.meta.env.VITE_API_BASE_URL ?? 'http://localhost:3000/api/v1';
-  const PRESET_VEHICLE_TYPES = ['TRUCK', 'PICK UP GRANDMAX', 'TRUCK TRONTON', 'WINGBOX'];
 
+  const PRESET_VEHICLE_TYPES = [
+    { value: 'PICK UP', label: 'PICK UP', hint: 'Niaga ringan (Gran Max, Carry, L300)' },
+    { value: 'TRUCK KECIL', label: 'TRUCK KECIL', hint: 'Engkel / CDE (4 Roda)' },
+    { value: 'TRUCK SEDANG', label: 'TRUCK SEDANG', hint: 'Double / CDD (6 Roda)' },
+    { value: 'TRUCK BESAR', label: 'TRUCK BESAR', hint: 'Fuso / Tronton / Heavy Duty' },
+    { value: 'WINGBOX', label: 'WINGBOX', hint: 'Box hidrolik sayap / logistik' }
+  ] as const;
+
+  const COMMON_BRANDS = [
+    'Mitsubishi',
+    'Hino',
+    'Isuzu',
+    'Daihatsu',
+    'Toyota',
+    'Suzuki',
+    'UD Trucks',
+    'Mercedes-Benz',
+    'Hyundai'
+  ];
+
+  type EngineType = 'DIESEL' | 'GASOLINE';
   type TabKey = 'vehicles' | 'telemetry';
 
   interface ActiveTrip {
@@ -47,7 +67,12 @@
     vehicleCode: string;
     plateNumber: string;
     vehicleType: string;
+    brand: string | null;
+    model: string | null;
+    engineType: EngineType;
     acquisitionYear: number | null;
+    acquisitionDate: string | null;
+    productionDate: string | null;
     currentKm: number;
     currentFuelStock: number;
     currentFuelAvgPrice: number;
@@ -118,11 +143,15 @@
         (statusFilter === 'ON_TRIP' && !!v.activeTrip) ||
         (statusFilter === 'INACTIVE' && !v.isActive);
       const q = query.trim().toLowerCase();
+      const engineLabel = v.engineType === 'GASOLINE' ? 'bensin gasoline' : 'diesel solar';
       const matchQuery =
         !q ||
         v.vehicleCode.toLowerCase().includes(q) ||
         v.plateNumber.toLowerCase().includes(q) ||
         v.vehicleType.toLowerCase().includes(q) ||
+        (v.brand?.toLowerCase().includes(q) ?? false) ||
+        (v.model?.toLowerCase().includes(q) ?? false) ||
+        engineLabel.includes(q) ||
         (v.acquisitionYear ? String(v.acquisitionYear).includes(q) : false);
       return matchType && matchStatus && matchQuery;
     })
@@ -133,8 +162,12 @@
   let editingVehicleId = $state<number | null>(null);
   let formCode = $state('');
   let formPlate = $state('');
-  let formType = $state('TRUCK');
-  let formYear = $state<string>('');
+  let formType = $state('TRUCK SEDANG');
+  let formBrand = $state('');
+  let formModel = $state('');
+  let formEngineType = $state<EngineType>('DIESEL');
+  let formAcquisitionDate = $state<string>('');
+  let formProductionDate = $state<string>('');
   let formKm = $state<number>(0);
   let formFuelStock = $state<number>(0);
   let formFuelPrice = $state<number>(0);
@@ -165,12 +198,20 @@
         bar: 'from-cyan-400 via-sky-500 to-blue-500'
       };
     }
-    if (upper.includes('TRONTON') || upper.includes('WINGBOX')) {
+    if (upper.includes('BESAR') || upper.includes('TRONTON') || upper.includes('WINGBOX') || upper.includes('FUSO')) {
       return {
         badge:
           'border-violet-200 bg-violet-50 text-violet-700 dark:border-violet-500/30 dark:bg-violet-500/15 dark:text-violet-300',
         avatar: 'from-indigo-500 to-violet-600',
         bar: 'from-indigo-500 via-violet-500 to-purple-500'
+      };
+    }
+    if (upper.includes('KECIL') || upper.includes('ENGKEL') || upper.includes('CDE')) {
+      return {
+        badge:
+          'border-teal-200 bg-teal-50 text-teal-700 dark:border-teal-500/30 dark:bg-teal-500/15 dark:text-teal-300',
+        avatar: 'from-teal-500 to-emerald-600',
+        bar: 'from-teal-400 via-emerald-500 to-cyan-500'
       };
     }
     return {
@@ -194,6 +235,15 @@
       minimumFractionDigits: 0,
       maximumFractionDigits: maxDecimals
     }).format(Number.isFinite(val) ? val : 0);
+  }
+
+  function formatDateShort(d: string | null | undefined) {
+    if (!d) return '—';
+    return new Date(d).toLocaleDateString('id-ID', {
+      day: '2-digit',
+      month: 'short',
+      year: 'numeric'
+    });
   }
 
   function handleWindowKeydown(e: KeyboardEvent) {
@@ -245,8 +295,12 @@
     editingVehicleId = null;
     formCode = '';
     formPlate = '';
-    formType = 'TRUCK';
-    formYear = '';
+    formType = 'TRUCK SEDANG';
+    formBrand = '';
+    formModel = '';
+    formEngineType = 'DIESEL';
+    formAcquisitionDate = '';
+    formProductionDate = '';
     formKm = 0;
     formFuelStock = 0;
     formFuelPrice = 0;
@@ -261,7 +315,11 @@
     formCode = v.vehicleCode;
     formPlate = v.plateNumber;
     formType = v.vehicleType;
-    formYear = v.acquisitionYear ? String(v.acquisitionYear) : '';
+    formBrand = v.brand ?? '';
+    formModel = v.model ?? '';
+    formEngineType = v.engineType ?? 'DIESEL';
+    formAcquisitionDate = v.acquisitionDate ? v.acquisitionDate.slice(0, 10) : '';
+    formProductionDate = v.productionDate ? v.productionDate.slice(0, 10) : '';
     formKm = v.currentKm;
     formFuelStock = v.currentFuelStock;
     formFuelPrice = v.currentFuelAvgPrice;
@@ -279,13 +337,9 @@
       return;
     }
 
-    let parsedYear: number | null = null;
-    if (String(formYear).trim()) {
-      parsedYear = Number(formYear);
-      if (!Number.isInteger(parsedYear) || parsedYear < 1970 || parsedYear > 2100) {
-        formError = 'Tahun perolehan harus berupa tahun 4 digit yang valid (1970–2100).';
-        return;
-      }
+    if (formProductionDate && formAcquisitionDate && formProductionDate > formAcquisitionDate) {
+      formError = 'Waktu produksi kendaraan tidak boleh lebih baru daripada waktu perolehan.';
+      return;
     }
 
     if (Number(formKm) < 0 || Number(formFuelStock) < 0 || Number(formFuelPrice) < 0) {
@@ -299,7 +353,11 @@
         vehicleCode: formCode.trim().toUpperCase(),
         plateNumber: formPlate.trim().toUpperCase().replace(/\s+/g, ' '),
         vehicleType: formType.trim().toUpperCase(),
-        acquisitionYear: parsedYear,
+        brand: formBrand.trim() || null,
+        model: formModel.trim() || null,
+        engineType: formEngineType,
+        acquisitionDate: formAcquisitionDate.trim() || null,
+        productionDate: formProductionDate.trim() || null,
         currentKm: Math.round(Number(formKm) || 0),
         currentFuelStock: Number(formFuelStock) || 0,
         currentFuelAvgPrice: Number(formFuelPrice) || 0,
@@ -625,7 +683,7 @@
               <Search class="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-slate-400" />
               <input
                 bind:value={query}
-                placeholder="Cari kode, plat nomor, jenis..."
+                placeholder="Cari kode, plat, merk, tipe, mesin..."
                 class="w-full rounded-xl border border-slate-200 bg-slate-50 py-2 pr-8 pl-9 text-sm text-slate-800 placeholder:text-slate-400 focus:border-brand-400 focus:bg-white focus:outline-none sm:w-64 dark:border-slate-700 dark:bg-slate-800/70 dark:text-slate-100 dark:focus:bg-slate-900"
               />
               {#if query}
@@ -647,7 +705,7 @@
             <thead class="border-b border-slate-100 bg-slate-50/70 text-[11px] font-semibold tracking-wider text-slate-500 uppercase dark:border-slate-800 dark:bg-slate-800/40 dark:text-slate-400">
               <tr>
                 <th class="px-5 py-3.5">Unit &amp; Plat Nomor</th>
-                <th class="px-4 py-3.5">Jenis &amp; Tahun</th>
+                <th class="px-4 py-3.5">Jenis, Merk &amp; Mesin</th>
                 <th class="px-4 py-3.5">Odometer Terakhir</th>
                 <th class="px-4 py-3.5">Stok BBM (L)</th>
                 <th class="px-4 py-3.5">Harga Rata-rata BBM</th>
@@ -707,13 +765,28 @@
                       </div>
                     </td>
 
-                    <!-- Vehicle Type & Year -->
+                    <!-- Vehicle Type, Brand/Model, Engine & Year -->
                     <td class="px-4 py-3.5">
-                      <span class="inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-semibold {vStyle.badge}">
-                        {v.vehicleType}
-                      </span>
-                      <p class="mt-1 text-xs text-slate-400">
-                        Tahun: {v.acquisitionYear ?? '—'}
+                      <div class="flex flex-wrap items-center gap-1.5">
+                        <span class="inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-semibold {vStyle.badge}">
+                          {v.vehicleType}
+                        </span>
+                        <span
+                          class="inline-flex items-center rounded-full border px-2 py-0.5 text-[10.5px] font-semibold
+                            {v.engineType === 'GASOLINE'
+                              ? 'border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-500/30 dark:bg-emerald-500/15 dark:text-emerald-300'
+                              : 'border-amber-200 bg-amber-50 text-amber-700 dark:border-amber-500/30 dark:bg-amber-500/15 dark:text-amber-300'}"
+                        >
+                          {v.engineType === 'GASOLINE' ? 'Bensin' : 'Diesel'}
+                        </span>
+                      </div>
+                      {#if v.brand || v.model}
+                        <p class="mt-1 text-xs font-medium text-slate-700 dark:text-slate-200">
+                          {[v.brand, v.model].filter(Boolean).join(' ')}
+                        </p>
+                      {/if}
+                      <p class="mt-0.5 text-[11px] text-slate-400">
+                        Produksi: {formatDateShort(v.productionDate)} • Perolehan: {v.acquisitionDate ? formatDateShort(v.acquisitionDate) : (v.acquisitionYear ?? '—')}
                       </p>
                     </td>
 
@@ -864,8 +937,13 @@
                         {v.plateNumber}
                       </span>
                       <p class="mt-1 font-mono text-[11px] font-semibold text-slate-400">
-                        {v.vehicleCode} • {v.vehicleType}
+                        {v.vehicleCode} • {v.vehicleType} • {v.engineType === 'GASOLINE' ? 'Bensin' : 'Diesel'}
                       </p>
+                      {#if v.brand || v.model}
+                        <p class="text-[11px] font-medium text-slate-500 dark:text-slate-300">
+                          {[v.brand, v.model].filter(Boolean).join(' ')}
+                        </p>
+                      {/if}
                     </div>
                   </div>
 
@@ -1013,8 +1091,33 @@
             </div>
 
             <p class="mt-2.5 truncate text-xs font-semibold text-slate-300">
-              {formType.trim().toUpperCase() || 'TRUCK'} {formYear ? `• Tahun ${formYear}` : ''}
+              {formType.trim().toUpperCase() || 'TRUCK SEDANG'}
             </p>
+            {#if formBrand.trim() || formModel.trim()}
+              <p class="mt-0.5 truncate text-xs font-medium text-white">
+                {[formBrand.trim(), formModel.trim()].filter(Boolean).join(' ')}
+              </p>
+            {/if}
+            <div class="mt-2 flex flex-wrap items-center gap-1.5">
+              <span
+                class="inline-flex items-center rounded-md px-2 py-0.5 text-[10.5px] font-semibold
+                  {formEngineType === 'GASOLINE'
+                    ? 'bg-emerald-500/20 text-emerald-300'
+                    : 'bg-amber-500/20 text-amber-300'}"
+              >
+                {formEngineType === 'GASOLINE' ? 'Mesin Bensin (Gasoline)' : 'Mesin Diesel (Solar)'}
+              </span>
+            </div>
+            {#if formProductionDate || formAcquisitionDate}
+              <div class="mt-2.5 space-y-1 text-[11px] text-slate-400">
+                {#if formProductionDate}
+                  <p>Produksi: <span class="font-medium text-slate-200">{formatDateShort(formProductionDate)}</span></p>
+                {/if}
+                {#if formAcquisitionDate}
+                  <p>Perolehan: <span class="font-medium text-slate-200">{formatDateShort(formAcquisitionDate)}</span></p>
+                {/if}
+              </div>
+            {/if}
 
             <div class="mt-4 space-y-2 border-t border-white/10 pt-3.5 text-xs">
               <div class="flex items-center justify-between">
@@ -1138,53 +1241,139 @@
               </div>
             </div>
 
-            <!-- Row 2: Jenis Kendaraan (Quick Pills + Custom Input) & Tahun Perolehan -->
-            <div class="grid gap-4 sm:grid-cols-[1.4fr_1fr]">
-              <div>
-                <label for="v-type" class="mb-1.5 block text-xs font-semibold tracking-wide text-slate-700 uppercase dark:text-slate-300">
-                  Jenis Kendaraan
-                </label>
-                <input
-                  id="v-type"
-                  type="text"
-                  bind:value={formType}
-                  placeholder="Contoh: TRUCK / PICK UP GRANDMAX"
-                  class="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm uppercase text-slate-900 transition focus:border-brand-500 focus:ring-3 focus:ring-brand-500/15 focus:outline-none dark:border-slate-700 dark:bg-slate-800/80 dark:text-white"
-                />
-                <div class="mt-2 flex flex-wrap gap-1.5">
-                  {#each PRESET_VEHICLE_TYPES as preset}
-                    {@const activePreset = formType.trim().toUpperCase() === preset}
-                    <button
-                      type="button"
-                      onclick={() => (formType = preset)}
-                      class="inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-[11px] font-semibold transition
-                        {activePreset
-                          ? 'border-brand-600 bg-brand-600 text-white'
-                          : 'border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300'}"
-                    >
-                      {#if activePreset}<Check class="size-3" />{/if}
-                      {preset}
-                    </button>
-                  {/each}
-                </div>
+            <!-- Row 2: Jenis Kendaraan (Quick Pills + Custom Input) -->
+            <div>
+              <label for="v-type" class="mb-1.5 block text-xs font-semibold tracking-wide text-slate-700 uppercase dark:text-slate-300">
+                Jenis Kendaraan
+              </label>
+              <input
+                id="v-type"
+                type="text"
+                bind:value={formType}
+                placeholder="Contoh: PICK UP / TRUCK KECIL / TRUCK SEDANG / TRUCK BESAR"
+                class="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm uppercase text-slate-900 transition focus:border-brand-500 focus:ring-3 focus:ring-brand-500/15 focus:outline-none dark:border-slate-700 dark:bg-slate-800/80 dark:text-white"
+              />
+              <div class="mt-2 flex flex-wrap gap-1.5">
+                {#each PRESET_VEHICLE_TYPES as preset}
+                  {@const activePreset = formType.trim().toUpperCase() === preset.value}
+                  <button
+                    type="button"
+                    title={preset.hint}
+                    onclick={() => (formType = preset.value)}
+                    class="inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-[11px] font-semibold transition
+                      {activePreset
+                        ? 'border-brand-600 bg-brand-600 text-white'
+                        : 'border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300'}"
+                  >
+                    {#if activePreset}<Check class="size-3" />{/if}
+                    {preset.label}
+                  </button>
+                {/each}
               </div>
+            </div>
 
+            <!-- Row 2a: Waktu Produksi & Waktu Perolehan (Terintegrasi Predictive Maintenance AI) -->
+            <div class="grid gap-4 sm:grid-cols-2">
               <div>
-                <label for="v-year" class="mb-1.5 block text-xs font-semibold tracking-wide text-slate-700 uppercase dark:text-slate-300">
-                  Tahun Perolehan <span class="font-normal text-slate-400 normal-case">(Opsional)</span>
+                <label for="v-prod-date" class="mb-1.5 block text-xs font-semibold tracking-wide text-slate-700 uppercase dark:text-slate-300">
+                  Waktu Produksi Kendaraan
                 </label>
                 <div class="relative">
                   <Calendar class="pointer-events-none absolute top-1/2 left-3.5 size-4 -translate-y-1/2 text-slate-400" />
                   <input
-                    id="v-year"
-                    type="number"
-                    min="1990"
-                    max="2099"
-                    bind:value={formYear}
-                    placeholder="Contoh: 2024"
+                    id="v-prod-date"
+                    type="date"
+                    bind:value={formProductionDate}
                     class="w-full rounded-xl border border-slate-200 bg-white py-2.5 pr-3.5 pl-10 text-sm tabular-nums text-slate-900 transition focus:border-brand-500 focus:ring-3 focus:ring-brand-500/15 focus:outline-none dark:border-slate-700 dark:bg-slate-800/80 dark:text-white"
                   />
                 </div>
+                <p class="mt-1 text-[11px] text-slate-400">
+                  Acuan usia mekanis &amp; deteksi Euro 2/Euro 4 pada AI Predictive Maintenance
+                </p>
+              </div>
+
+              <div>
+                <label for="v-acq-date" class="mb-1.5 block text-xs font-semibold tracking-wide text-slate-700 uppercase dark:text-slate-300">
+                  Waktu Perolehan (Kepemilikan)
+                </label>
+                <div class="relative">
+                  <Calendar class="pointer-events-none absolute top-1/2 left-3.5 size-4 -translate-y-1/2 text-slate-400" />
+                  <input
+                    id="v-acq-date"
+                    type="date"
+                    bind:value={formAcquisitionDate}
+                    class="w-full rounded-xl border border-slate-200 bg-white py-2.5 pr-3.5 pl-10 text-sm tabular-nums text-slate-900 transition focus:border-brand-500 focus:ring-3 focus:ring-brand-500/15 focus:outline-none dark:border-slate-700 dark:bg-slate-800/80 dark:text-white"
+                  />
+                </div>
+                <p class="mt-1 text-[11px] text-slate-400">
+                  Tanggal pembelian / mulai kepemilikan unit di perusahaan
+                </p>
+              </div>
+            </div>
+
+            <!-- Row 2b: Merk, Tipe Kendaraan & Jenis Mesin -->
+            <div class="grid gap-4 sm:grid-cols-3">
+              <div>
+                <label for="v-brand" class="mb-1.5 block text-xs font-semibold tracking-wide text-slate-700 uppercase dark:text-slate-300">
+                  Merk Kendaraan
+                </label>
+                <input
+                  id="v-brand"
+                  type="text"
+                  list="vehicle-brand-options"
+                  bind:value={formBrand}
+                  placeholder="Contoh: Mitsubishi / Daihatsu"
+                  class="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm text-slate-900 transition focus:border-brand-500 focus:ring-3 focus:ring-brand-500/15 focus:outline-none dark:border-slate-700 dark:bg-slate-800/80 dark:text-white"
+                />
+                <datalist id="vehicle-brand-options">
+                  {#each COMMON_BRANDS as b}
+                    <option value={b}></option>
+                  {/each}
+                </datalist>
+              </div>
+
+              <div>
+                <label for="v-model" class="mb-1.5 block text-xs font-semibold tracking-wide text-slate-700 uppercase dark:text-slate-300">
+                  Tipe / Model Kendaraan
+                </label>
+                <input
+                  id="v-model"
+                  type="text"
+                  bind:value={formModel}
+                  placeholder="Contoh: Gran Max / Canter FE 74"
+                  class="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm text-slate-900 transition focus:border-brand-500 focus:ring-3 focus:ring-brand-500/15 focus:outline-none dark:border-slate-700 dark:bg-slate-800/80 dark:text-white"
+                />
+              </div>
+
+              <div>
+                <span class="mb-1.5 block text-xs font-semibold tracking-wide text-slate-700 uppercase dark:text-slate-300">
+                  Jenis Mesin
+                </span>
+                <div class="grid grid-cols-2 gap-1.5 rounded-xl border border-slate-200 bg-slate-50 p-1 dark:border-slate-700 dark:bg-slate-800/80">
+                  <button
+                    type="button"
+                    onclick={() => (formEngineType = 'DIESEL')}
+                    class="rounded-lg px-2.5 py-2 text-xs font-semibold transition
+                      {formEngineType === 'DIESEL'
+                        ? 'bg-amber-500 text-white shadow-xs'
+                        : 'text-slate-600 hover:bg-white dark:text-slate-300 dark:hover:bg-slate-700'}"
+                  >
+                    Diesel
+                  </button>
+                  <button
+                    type="button"
+                    onclick={() => (formEngineType = 'GASOLINE')}
+                    class="rounded-lg px-2.5 py-2 text-xs font-semibold transition
+                      {formEngineType === 'GASOLINE'
+                        ? 'bg-emerald-600 text-white shadow-xs'
+                        : 'text-slate-600 hover:bg-white dark:text-slate-300 dark:hover:bg-slate-700'}"
+                  >
+                    Bensin
+                  </button>
+                </div>
+                <p class="mt-1 text-[11px] text-slate-400">
+                  Menentukan jadwal perawatan otomatis
+                </p>
               </div>
             </div>
 

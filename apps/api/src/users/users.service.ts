@@ -28,14 +28,33 @@ const USER_SELECT = {
   },
 } as const;
 
+const ONLINE_WINDOW_MS = 90 * 1000; // 90 detik
+
 @Injectable()
 export class UsersService {
+  private readonly lastSeenByUserId = new Map<number, number>();
+
   constructor(private readonly prisma: PrismaService) {}
 
+  markHeartbeat(userId: number) {
+    this.lastSeenByUserId.set(userId, Date.now());
+    return { ok: true, isOnline: true };
+  }
+
   async findAll() {
-    return this.prisma.user.findMany({
+    const now = Date.now();
+    const users = await this.prisma.user.findMany({
       orderBy: { id: 'asc' },
       select: USER_SELECT,
+    });
+    return users.map((u) => {
+      const lastSeen = this.lastSeenByUserId.get(u.id);
+      const isOnline = lastSeen !== undefined && now - lastSeen <= ONLINE_WINDOW_MS;
+      return {
+        ...u,
+        isOnline,
+        lastSeenAt: lastSeen ? new Date(lastSeen).toISOString() : null,
+      };
     });
   }
 

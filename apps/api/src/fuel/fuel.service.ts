@@ -14,9 +14,9 @@ export const FUEL_TYPES = ['DEXLITE', 'SOLAR', 'PERTAMINA DEX', 'PERTALITE', 'PE
 const DEFAULT_FALLBACK_PRICES: Record<string, number> = {
   SOLAR: 6800,
   PERTALITE: 10000,
-  PERTAMAX: 12950,
-  DEXLITE: 14550,
-  'PERTAMINA DEX': 14850,
+  PERTAMAX: 16300,
+  DEXLITE: 24200,
+  'PERTAMINA DEX': 25750,
 };
 
 const PRICE_CACHE_TTL_MS = 12 * 60 * 60 * 1000; // 12 jam
@@ -67,18 +67,20 @@ export class FuelService {
 
   private parseMyPertaminaPrices(html: string): Partial<Record<string, number>> {
     const found: Partial<Record<string, number>> = {};
-    const patterns: Array<{ key: string; regex: RegExp }> = [
-      { key: 'PERTAMINA DEX', regex: /Pertamina\s*Dex[^0-9]{0,120}(?:Rp\.?\s*)?([12]\d[.,]\d{3})/i },
-      { key: 'DEXLITE', regex: /Dexlite[^0-9]{0,120}(?:Rp\.?\s*)?([12]\d[.,]\d{3})/i },
-      { key: 'PERTAMAX', regex: /Pertamax(?!\s*Turbo|\s*Green)[^0-9]{0,120}(?:Rp\.?\s*)?([12]\d[.,]\d{3})/i },
-      { key: 'PERTALITE', regex: /Pertalite[^0-9]{0,120}(?:Rp\.?\s*)?([1]?\d[.,]\d{3})/i },
-      { key: 'SOLAR', regex: /(?:Bio\s*)?Solar[^0-9]{0,120}(?:Rp\.?\s*)?([6-9][.,]\d{3}|[12]\d[.,]\d{3})/i },
+    const patterns: Array<{ key: string; regex: RegExp; min?: number; max?: number }> = [
+      { key: 'PERTAMINA DEX', regex: /Pertamina\s*Dex[^0-9]{0,120}(?:Rp\.?\s*)?([12]\d[.,]\d{3})/i, min: 15000, max: 35000 },
+      { key: 'DEXLITE', regex: /Dexlite[^0-9]{0,120}(?:Rp\.?\s*)?([12]\d[.,]\d{3})/i, min: 15000, max: 35000 },
+      { key: 'PERTAMAX', regex: /Pertamax(?!\s*Turbo|\s*Green)[^0-9]{0,120}(?:Rp\.?\s*)?([12]\d[.,]\d{3})/i, min: 10000, max: 30000 },
+      { key: 'PERTALITE', regex: /Pertalite[^0-9]{0,120}(?:Rp\.?\s*)?([1]?\d[.,]\d{3})/i, min: 7000, max: 15000 },
+      { key: 'SOLAR', regex: /(?:Bio\s*)?Solar[^0-9]{0,120}(?:Rp\.?\s*)?([6-9][.,]\d{3})/i, min: 5000, max: 10000 },
     ];
     for (const p of patterns) {
       const m = html.match(p.regex);
       if (m?.[1]) {
         const val = parseInt(m[1].replace(/[.,]/g, ''), 10);
-        if (!Number.isNaN(val) && val >= 5000 && val <= 35000) {
+        const min = p.min ?? 5000;
+        const max = p.max ?? 35000;
+        if (!Number.isNaN(val) && val >= min && val <= max) {
           found[p.key] = val;
         }
       }
@@ -91,26 +93,15 @@ export class FuelService {
       return { ...this.priceCache.data, source: 'CACHE' };
     }
 
-    // Ambil harga terakhir dari DB sebagai fallback
+    // Gunakan harga acuan resmi sebagai default (tidak ditimpa harga lama di fuel_logs)
     const prices: Record<string, number> = { ...DEFAULT_FALLBACK_PRICES };
-    for (const ft of FUEL_TYPES) {
-      const latest = await this.prisma.fuelLog.findFirst({
-        where: { fuelType: ft },
-        orderBy: [{ refillDate: 'desc' }, { id: 'desc' }],
-        select: { pricePerLiter: true },
-      });
-      if (latest?.pricePerLiter) {
-        const dbPrice = Number(latest.pricePerLiter);
-        if (dbPrice > 0) prices[ft] = Math.round(dbPrice);
-      }
-    }
 
     // Coba fetch live dari MyPertamina (timeout 5 detik)
     let source: 'LIVE' | 'DB_FALLBACK' = 'DB_FALLBACK';
     try {
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), 5000);
-      const res = await fetch('https://mypertamina.id/fuels-harga', {
+      const res = await fetch('https://pertaminapatraniaga.com/page/harga-terbaru-bbm', {
         signal: controller.signal,
         headers: {
           'User-Agent': 'Mozilla/5.0 (compatible; isystem-trans/1.0)',

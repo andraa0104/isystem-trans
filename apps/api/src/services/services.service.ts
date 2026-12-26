@@ -19,6 +19,9 @@ const SERVICE_INCLUDE = {
       vehicleCode: true,
       plateNumber: true,
       vehicleType: true,
+      brand: true,
+      model: true,
+      engineType: true,
       currentKm: true,
     },
   },
@@ -77,6 +80,34 @@ export class ServicesService {
     }
   }
 
+  private normalizeParts(
+    raw: unknown,
+  ): Array<{ name: string; action: 'GANTI' | 'PERBAIKI' }> | null {
+    if (raw === undefined || raw === null || raw === '') return null;
+    let parsed: unknown = raw;
+    if (typeof raw === 'string') {
+      try {
+        parsed = JSON.parse(raw);
+      } catch {
+        return null;
+      }
+    }
+    if (!Array.isArray(parsed)) return null;
+    const cleaned = parsed
+      .map((item) => {
+        if (!item || typeof item !== 'object') return null;
+        const name = String((item as any).name ?? '').trim();
+        if (!name) return null;
+        const action = (item as any).action === 'PERBAIKI' ? 'PERBAIKI' : 'GANTI';
+        return { name: name.slice(0, 100), action } as {
+          name: string;
+          action: 'GANTI' | 'PERBAIKI';
+        };
+      })
+      .filter((x): x is { name: string; action: 'GANTI' | 'PERBAIKI' } => x !== null);
+    return cleaned.length > 0 ? cleaned : null;
+  }
+
   private serializeService(row: any) {
     return {
       id: row.id,
@@ -86,6 +117,7 @@ export class ServicesService {
       serviceDate: row.serviceDate,
       odometerKm: row.odometerKm,
       description: row.description,
+      replacedParts: Array.isArray(row.replacedParts) ? row.replacedParts : [],
       workshopName: row.workshopName,
       invoiceNumber: row.invoiceNumber,
       amountRp: Number(row.amountRp ?? 0),
@@ -137,6 +169,9 @@ export class ServicesService {
           vehicleCode: true,
           plateNumber: true,
           vehicleType: true,
+          brand: true,
+          model: true,
+          engineType: true,
           currentKm: true,
           isActive: true,
         },
@@ -213,6 +248,7 @@ export class ServicesService {
           serviceDate: new Date(dto.serviceDate),
           odometerKm: dto.odometerKm ?? null,
           description: dto.description.trim(),
+          replacedParts: this.normalizeParts(dto.replacedParts) ?? Prisma.JsonNull,
           workshopName: dto.workshopName?.trim() || null,
           invoiceNumber: dto.invoiceNumber?.trim() || null,
           amountRp: dto.amountRp,
@@ -293,6 +329,12 @@ export class ServicesService {
           ...(dto.odometerKm !== undefined ? { odometerKm: dto.odometerKm } : {}),
           ...(dto.description !== undefined
             ? { description: dto.description.trim() }
+            : {}),
+          ...(dto.replacedParts !== undefined
+            ? {
+                replacedParts:
+                  this.normalizeParts(dto.replacedParts) ?? Prisma.JsonNull,
+              }
             : {}),
           ...(dto.workshopName !== undefined
             ? { workshopName: dto.workshopName?.trim() || null }

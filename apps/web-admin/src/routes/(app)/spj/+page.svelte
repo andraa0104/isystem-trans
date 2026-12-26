@@ -6,6 +6,7 @@
   import { compressReceiptImage } from '#lib/utils/image-compression';
   import NumberTicker from '#lib/components/ui/NumberTicker.svelte';
   import ReceiptZoomModal from '#lib/components/ui/ReceiptZoomModal.svelte';
+  import RupiahInput from '#lib/components/ui/RupiahInput.svelte';
   import TimePicker24 from '#lib/components/ui/TimePicker24.svelte';
   import SpjRoutePickerMap, {
     type RouteEstimateResult
@@ -219,13 +220,21 @@
       currentFuelStock: number;
       currentFuelAvgPrice: number;
     } | null;
-    driver: { id: number; nik: string; name: string; position: string; phone: string | null };
+    driver: {
+      id: number;
+      nik: string;
+      name: string;
+      position: string;
+      phone: string | null;
+      baseSalary?: number;
+    };
     assistantDriver: {
       id: number;
       nik: string;
       name: string;
       position: string;
       phone: string | null;
+      baseSalary?: number;
     } | null;
     creator: { id: number; name: string; username: string } | null;
     verifier: { id: number; name: string; username: string } | null;
@@ -419,10 +428,41 @@
   let formRouteOneWayKm = $state(0);
   let formEstDays = $state(1);
   let formCashAdvanceRp = $state(0);
-  let formHomeFuelLiters = $state(0);
+  let formHomeFuelLiters = $state<number | ''>('');
   let formHomeFuelPrice = $state(0);
   let formHomeFuelType = $state('DEXLITE');
+  let fuelPrices = $state<Record<string, number>>({});
+  let loadingFuelPrices = $state(false);
   let formNotes = $state('');
+
+  async function loadLatestFuelPrices(forceRefresh = false) {
+    loadingFuelPrices = true;
+    try {
+      const res = await fetch(
+        `${API_BASE}/fuel/prices${forceRefresh ? '?refresh=true' : ''}`,
+        { headers: { Authorization: `Bearer ${auth.token}` } }
+      );
+      if (res.ok) {
+        const data = (await res.json()) as { prices?: Record<string, number> };
+        if (data?.prices) {
+          fuelPrices = data.prices;
+          if (spjModalOpen && editingSpjId === null && formHomeFuelPrice <= 0) {
+            const latest = data.prices[formHomeFuelType];
+            if (latest && latest > 0) formHomeFuelPrice = latest;
+          }
+        }
+      }
+    } catch {
+      // Abaikan jika gagal mengambil harga BBM otomatis
+    } finally {
+      loadingFuelPrices = false;
+    }
+  }
+
+  function applyHomeFuelPrice(type: string) {
+    const latest = fuelPrices[type];
+    formHomeFuelPrice = latest && latest > 0 ? latest : 0;
+  }
 
   // PRD 2.3: Live Svelte 5 $derived preview for weighted average fuel cost
   const liveFuelPreview = $derived.by(() => {
@@ -860,12 +900,13 @@
     formRouteOneWayKm = 0;
     formEstDays = 1;
     formCashAdvanceRp = 0;
-    formHomeFuelLiters = 0;
-    formHomeFuelPrice = 0;
+    formHomeFuelLiters = '';
     formHomeFuelType = fuelTypes[0] ?? 'DEXLITE';
+    formHomeFuelPrice = fuelPrices[formHomeFuelType] && fuelPrices[formHomeFuelType] > 0 ? fuelPrices[formHomeFuelType] : 0;
     formNotes = '';
     spjFormError = '';
     spjModalOpen = true;
+    void loadLatestFuelPrices(true);
   }
 
   function openEditSpjModal(spj: SpjSummary) {
@@ -3058,6 +3099,107 @@
               </tbody>
             </table>
 
+            {#if d.status === 'RETURNED_TO_HO' || d.status === 'VERIFIED_ACCOUNTING' || d.status === 'CLOSED'}
+              {@const goFuelTotalRp = (d.fuelLogs ?? [])
+                .filter((f) => f.category === 'GO')
+                .reduce((sum, f) => sum + (Number(f.totalRp) || 0), 0)}
+              {@const sisaUangMukaRp =
+                (Number(d.cashAdvanceRp) || 0) -
+                (Number(d.totalAllowanceRp) || 0) -
+                goFuelTotalRp -
+                (Number(d.totalOtherExpenseRp) || 0)}
+              {@const driverDailySalary = Math.round((Number(d.driver.baseSalary) || 0) / 26)}
+              {@const driverTotalSalary = Math.round(((Number(d.driver.baseSalary) || 0) / 26) * (Number(d.actualDays) || 0))}
+              {@const assistantDailySalary = d.assistantDriver ? Math.round((Number(d.assistantDriver.baseSalary) || 0) / 26) : 0}
+              {@const assistantTotalSalary = d.assistantDriver ? Math.round(((Number(d.assistantDriver.baseSalary) || 0) / 26) * (Number(d.actualDays) || 0)) : 0}
+              {@const bbmTotalRp = Math.round((Number(d.fuelAvgPrice) || 0) * (Number(d.fuelUsedLiter) || 0))}
+              {@const otherExpenseRp = Number(d.totalOtherExpenseRp) || 0}
+              {@const totalAnalisaBiayaRp =
+                driverTotalSalary + assistantTotalSalary + (Number(d.totalAllowanceRp) || 0) + bbmTotalRp + otherExpenseRp}
+
+              <div class="mt-6 grid grid-cols-2 gap-4 text-xs">
+                <table class="w-full self-start border-collapse border border-slate-300">
+                  <thead>
+                    <tr class="bg-slate-100">
+                      <th class="border border-slate-300 px-3 py-2 text-left" colspan="2">RINGKASAN UANG MUKA</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr>
+                      <td class="border border-slate-300 px-3 py-1.5 font-medium">Uang Dinas</td>
+                      <td class="border border-slate-300 px-3 py-1.5 text-right tabular-nums">{formatRupiah(d.totalAllowanceRp)}</td>
+                    </tr>
+                    <tr>
+                      <td class="border border-slate-300 px-3 py-1.5 font-medium">Isi BBM Diperjalanan</td>
+                      <td class="border border-slate-300 px-3 py-1.5 text-right tabular-nums">{formatRupiah(goFuelTotalRp)}</td>
+                    </tr>
+                    {#if otherExpenseRp > 0}
+                      <tr>
+                        <td class="border border-slate-300 px-3 py-1.5 font-medium">Pengeluaran Lainnya</td>
+                        <td class="border border-slate-300 px-3 py-1.5 text-right tabular-nums">{formatRupiah(otherExpenseRp)}</td>
+                      </tr>
+                    {/if}
+                  </tbody>
+                  <tfoot>
+                    <tr class="bg-slate-100 font-bold">
+                      <td class="border border-slate-300 px-3 py-2">Sisa Kurang/Lebih</td>
+                      <td class="border border-slate-300 px-3 py-2 text-right tabular-nums">{formatRupiah(sisaUangMukaRp)}</td>
+                    </tr>
+                  </tfoot>
+                </table>
+
+                <table class="w-full self-start border-collapse border border-slate-300">
+                  <thead>
+                    <tr class="bg-slate-100">
+                      <th class="border border-slate-300 px-3 py-2 text-left">ANALISA BIAYA</th>
+                      <th class="border border-slate-300 px-3 py-2 text-right">TOTAL</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr>
+                      <td class="border border-slate-300 px-3 py-1.5">
+                        <span class="font-medium">Gaji Driver</span>
+                        <span class="block text-[10px] text-slate-500">{formatNumber(d.actualDays)} hari × {formatRupiah(driverDailySalary)}</span>
+                      </td>
+                      <td class="border border-slate-300 px-3 py-1.5 text-right tabular-nums">{formatRupiah(driverTotalSalary)}</td>
+                    </tr>
+                    {#if d.assistantDriver}
+                      <tr>
+                        <td class="border border-slate-300 px-3 py-1.5">
+                          <span class="font-medium">Gaji Asisten Driver</span>
+                          <span class="block text-[10px] text-slate-500">{formatNumber(d.actualDays)} hari × {formatRupiah(assistantDailySalary)}</span>
+                        </td>
+                        <td class="border border-slate-300 px-3 py-1.5 text-right tabular-nums">{formatRupiah(assistantTotalSalary)}</td>
+                      </tr>
+                    {/if}
+                    <tr>
+                      <td class="border border-slate-300 px-3 py-1.5 font-medium">Uang Dinas</td>
+                      <td class="border border-slate-300 px-3 py-1.5 text-right tabular-nums">{formatRupiah(d.totalAllowanceRp)}</td>
+                    </tr>
+                    <tr>
+                      <td class="border border-slate-300 px-3 py-1.5">
+                        <span class="font-medium">BBM</span>
+                        <span class="block text-[10px] text-slate-500">{formatNumber(d.fuelUsedLiter, 2)} L × {formatRupiah(d.fuelAvgPrice)}</span>
+                      </td>
+                      <td class="border border-slate-300 px-3 py-1.5 text-right tabular-nums">{formatRupiah(bbmTotalRp)}</td>
+                    </tr>
+                    {#if otherExpenseRp > 0}
+                      <tr>
+                        <td class="border border-slate-300 px-3 py-1.5 font-medium">Lainnya</td>
+                        <td class="border border-slate-300 px-3 py-1.5 text-right tabular-nums">{formatRupiah(otherExpenseRp)}</td>
+                      </tr>
+                    {/if}
+                  </tbody>
+                  <tfoot>
+                    <tr class="bg-slate-100 font-bold">
+                      <td class="border border-slate-300 px-3 py-2">TOTAL BIAYA</td>
+                      <td class="border border-slate-300 px-3 py-2 text-right tabular-nums">{formatRupiah(totalAnalisaBiayaRp)}</td>
+                    </tr>
+                  </tfoot>
+                </table>
+              </div>
+            {/if}
+
             <div class="mt-10 grid grid-cols-3 gap-6 text-center text-xs">
               <div>
                 <p class="font-semibold">Admin Operasional</p>
@@ -3387,6 +3529,7 @@
                 <select
                   id="home-fuel-type"
                   bind:value={formHomeFuelType}
+                  onchange={() => applyHomeFuelPrice(formHomeFuelType)}
                   class="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs dark:border-slate-700 dark:bg-slate-800 dark:text-white"
                 >
                   {#each fuelTypes as ft (ft)}
@@ -3403,21 +3546,23 @@
                   type="number"
                   min="0"
                   step="0.01"
+                  placeholder="0"
                   bind:value={formHomeFuelLiters}
                   class="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs tabular-nums dark:border-slate-700 dark:bg-slate-800 dark:text-white"
                 />
               </div>
               <div>
-                <label for="home-fuel-price" class="mb-1 block text-[11px] font-semibold text-slate-600 dark:text-slate-300">
-                  Harga / Liter (Rp)
+                <label for="home-fuel-price" class="mb-1 flex items-center justify-between text-[11px] font-semibold text-slate-600 dark:text-slate-300">
+                  <span>Harga / Liter (Rp)</span>
+                  {#if loadingFuelPrices}
+                    <LoaderCircle class="size-3 animate-spin text-amber-500" />
+                  {/if}
                 </label>
-                <input
+                <RupiahInput
                   id="home-fuel-price"
-                  type="number"
-                  min="0"
-                  step="50"
+                  ariaLabel="Harga per liter (Rp)"
                   bind:value={formHomeFuelPrice}
-                  class="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs tabular-nums dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+                  compact
                 />
               </div>
             </div>

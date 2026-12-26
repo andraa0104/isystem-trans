@@ -61,7 +61,7 @@ export class ServiceRequestsController {
     @Body() dto: UpdateServiceRequestDto,
   ) {
     await this.service.verifyPermission(req.user, 'canEdit');
-    return this.service.update(id, dto);
+    return this.service.update(id, dto, req.user!.userId!);
   }
 
   @Post(':id/invoice')
@@ -71,7 +71,7 @@ export class ServiceRequestsController {
     @Body() dto: MarkInvoicedDto,
   ) {
     await this.service.verifyPermission(req.user, 'canApprove');
-    return this.service.issueInvoice(id, dto.invoiceDate);
+    return this.service.issueInvoice(id, dto.invoiceDate, req.user!.userId!);
   }
 
   @Post(':id/mark-paid')
@@ -81,7 +81,13 @@ export class ServiceRequestsController {
     @Body() dto: MarkPaidDto,
   ) {
     await this.service.verifyPermission(req.user, 'canApprove');
-    return this.service.markPaid(id, dto.paidDate);
+    return this.service.markPaid(
+      id,
+      dto.paymentNumber,
+      dto.paymentMethod,
+      dto.paidDate,
+      req.user!.userId!,
+    );
   }
 
   @Delete(':id')

@@ -3,6 +3,7 @@
   import { fade, fly, scale } from 'svelte/transition';
   import { auth } from '#lib/stores/auth.svelte';
   import { compressReceiptImage } from '#lib/utils/image-compression';
+  import type { EngineType } from '#lib/utils/maintenance-rules';
   import NumberTicker from '#lib/components/ui/NumberTicker.svelte';
   import ReceiptZoomModal from '#lib/components/ui/ReceiptZoomModal.svelte';
   import {
@@ -32,7 +33,13 @@
     Sparkles,
     Check,
     ArrowUpRight,
-    Image as ImageIcon
+    Image as ImageIcon,
+    ShieldAlert,
+    Clock,
+    ClipboardCheck,
+    Cpu,
+    Activity,
+    TrendingUp
   } from '@lucide/svelte';
 
   const API_BASE = import.meta.env.VITE_API_BASE_URL ?? 'http://localhost:3000/api/v1';
@@ -47,13 +54,53 @@
     'Aki & Kelistrikan'
   ];
 
-  type TabKey = 'logs' | 'fleet';
+  const COMMON_PARTS = [
+    'Oli Mesin',
+    'Filter Oli',
+    'Filter Solar',
+    'Filter Bensin',
+    'Water Separator',
+    'Filter Udara',
+    'Busi & Pengapian',
+    'Throttle Body / Tune-Up',
+    'Kampas Rem Depan',
+    'Kampas Rem Belakang',
+    'Tromol Rem',
+    'Air Dryer / Rem Angin',
+    'Ban',
+    'Spooring & Balancing',
+    'Greasing Chassis & Bearing',
+    'Kampas Kopling',
+    'Oli Transmisi',
+    'Oli Gardan',
+    'Aki / Baterai',
+    'Alternator / Dinamo',
+    'Air Radiator / Coolant',
+    'Van Belt / Fan Belt',
+    'Shockbreaker',
+    'Bearing Roda',
+    'Injector / Nozzle',
+    'Hidrolik Wingbox',
+    'Lampu & Kelistrikan'
+  ];
+
+  type TabKey = 'logs' | 'fleet' | 'recommendations';
+  type PartAction = 'GANTI' | 'PERBAIKI';
+  type RecPriority = 'URGENT' | 'SOON' | 'OK';
+
+  interface ServicePartItem {
+    name: string;
+    action: PartAction;
+  }
 
   interface VehicleOption {
     id: number;
     vehicleCode: string;
     plateNumber: string;
     vehicleType: string;
+    brand: string | null;
+    model: string | null;
+    engineType: EngineType;
     currentKm: number;
     isActive: boolean;
   }
@@ -82,6 +129,7 @@
     serviceDate: string;
     odometerKm: number | null;
     description: string;
+    replacedParts?: ServicePartItem[];
     workshopName: string | null;
     invoiceNumber: string | null;
     amountRp: number;
@@ -92,6 +140,9 @@
       vehicleCode: string;
       plateNumber: string;
       vehicleType: string;
+      brand: string | null;
+      model: string | null;
+      engineType: EngineType;
       currentKm: number;
     };
     driver: { id: number; nik: string; name: string; position: string } | null;
@@ -155,6 +206,7 @@
         s.vehicle.plateNumber.toLowerCase().includes(q) ||
         s.vehicle.vehicleCode.toLowerCase().includes(q) ||
         s.description.toLowerCase().includes(q) ||
+        (s.replacedParts?.some((p) => p.name.toLowerCase().includes(q)) ?? false) ||
         (s.workshopName?.toLowerCase().includes(q) ?? false) ||
         (s.invoiceNumber?.toLowerCase().includes(q) ?? false) ||
         (s.spj?.spjCode.toLowerCase().includes(q) ?? false);
@@ -183,6 +235,146 @@
     })
   );
 
+  // Tab 3: Rekomendasi Perawatan AI (Python Hybrid Predictive Maintenance Engine)
+  interface AiRuleInfo {
+    id: string;
+    label: string;
+    partSuggestion: string;
+    category: string;
+    intervalKm: number;
+    oemBaseKm: number;
+    intervalDays: number;
+    impactNote: string;
+    oemSpecNote: string;
+  }
+
+  interface AiComponentItem {
+    rule: AiRuleInfo;
+    priority: RecPriority;
+    reason: string;
+    bayesianNote: string | null;
+    lastDate: string | null;
+    lastKm: number | null;
+    lastAction: 'GANTI' | 'PERBAIKI' | 'NONE';
+    matchConfidence: number;
+    kmSince: number | null;
+    daysSince: number | null;
+    remainingKm: number;
+    predictedDaysLeft: number;
+    predictedServiceDate: string;
+    failureRiskPercent: number;
+    progressPercent: number;
+    estimatedCostRp: number | null;
+    historyCount: number;
+  }
+
+  interface AiVehicleRecommendation {
+    vehicle: {
+      id: number;
+      vehicleCode: string;
+      plateNumber: string;
+      vehicleType: string;
+      brand: string | null;
+      model: string | null;
+      engineType: EngineType;
+      acquisitionYear: number | null;
+      acquisitionDate: string | null;
+      productionDate: string | null;
+      currentKm: number;
+      isActive: boolean;
+    };
+    profile: {
+      vehicleClass: string;
+      vehicleClassLabel: string;
+      engineType: EngineType;
+      engineLabel: string;
+      isEuro4CommonRail: boolean;
+      matchedOemId: string | null;
+      matchedOemName: string;
+      oemMatchConfidence: number;
+      oemSummaryNote: string;
+      profileSummary: string;
+      mechanicalAgeYears: number | null;
+      ownershipYears: number | null;
+      ageDegradationFactor: number;
+      avgKmPerDay: number;
+      velocitySource: string;
+    };
+    healthScore: number;
+    overallStatus: RecPriority;
+    urgentCount: number;
+    soonCount: number;
+    totalServiceCount: number;
+    aiSummary: string;
+    anomalies: string[];
+    items: AiComponentItem[];
+  }
+
+  interface AiRecommendationsPayload {
+    engine: {
+      name: string;
+      language: string;
+      version: string;
+      methods: string[];
+      generatedAt: string;
+    };
+    summary: {
+      totalActiveUnits: number;
+      urgentUnits: number;
+      soonUnits: number;
+      okUnits: number;
+      averageHealthScore: number;
+      totalAnomalies: number;
+    };
+    recommendations: AiVehicleRecommendation[];
+  }
+
+  let recPriorityFilter = $state<'ALL' | RecPriority>('ALL');
+  let recVehicleFilter = $state<string>('ALL');
+  let aiPayload = $state<AiRecommendationsPayload | null>(null);
+  let aiLoading = $state(false);
+  let aiError = $state('');
+  let selectedRecParts = $state<Record<number, string[]>>({});
+
+  function toggleRecPart(vehicleId: number, partSuggestion: string) {
+    const current = selectedRecParts[vehicleId] ?? [];
+    const exists = current.includes(partSuggestion);
+    const next = exists
+      ? current.filter((p) => p !== partSuggestion)
+      : [...current, partSuggestion];
+    selectedRecParts = { ...selectedRecParts, [vehicleId]: next };
+  }
+
+  function clearRecParts(vehicleId: number) {
+    if (!selectedRecParts[vehicleId]?.length) return;
+    selectedRecParts = { ...selectedRecParts, [vehicleId]: [] };
+  }
+
+  const maintenanceRecommendations = $derived(aiPayload?.recommendations ?? []);
+
+  const recUrgentUnitsCount = $derived(
+    aiPayload?.summary.urgentUnits ??
+      maintenanceRecommendations.filter((r) => r.overallStatus === 'URGENT').length
+  );
+  const recSoonUnitsCount = $derived(
+    aiPayload?.summary.soonUnits ??
+      maintenanceRecommendations.filter((r) => r.overallStatus === 'SOON').length
+  );
+  const recOkUnitsCount = $derived(
+    aiPayload?.summary.okUnits ??
+      maintenanceRecommendations.filter((r) => r.overallStatus === 'OK').length
+  );
+  const recAvgHealthScore = $derived(aiPayload?.summary.averageHealthScore ?? 100);
+  const recTotalAnomalies = $derived(aiPayload?.summary.totalAnomalies ?? 0);
+
+  const filteredRecommendations = $derived(
+    maintenanceRecommendations.filter((r) => {
+      const matchPriority = recPriorityFilter === 'ALL' || r.overallStatus === recPriorityFilter;
+      const matchVeh = recVehicleFilter === 'ALL' || String(r.vehicle.id) === recVehicleFilter;
+      return matchPriority && matchVeh;
+    })
+  );
+
   // Modal Tambah / Edit Service
   let serviceModalOpen = $state(false);
   let editingServiceId = $state<number | null>(null);
@@ -196,6 +388,9 @@
   let formInvoiceNo = $state('');
   let formAmountRp = $state<number>(0);
   let formDescription = $state('');
+  let formParts = $state<ServicePartItem[]>([]);
+  let partDraftName = $state('');
+  let partDraftAction = $state<PartAction>('GANTI');
 
   // Dual-Layer Image Compression State
   let existingPhotoUrl = $state<string | null>(null);
@@ -279,14 +474,37 @@
     compressionInfo = null;
   }
 
+  async function loadAiRecommendations() {
+    aiLoading = true;
+    aiError = '';
+    try {
+      const res = await fetch(`${API_BASE}/services/recommendations`, {
+        headers: { Authorization: `Bearer ${auth.token}` }
+      });
+      if (!res.ok) {
+        const body = await res.json().catch(() => ({}));
+        throw new Error(body.message ?? `Engine Python AI gagal merespons (${res.status})`);
+      }
+      aiPayload = await res.json();
+    } catch (err) {
+      aiError =
+        err instanceof Error
+          ? err.message
+          : 'Gagal menjalankan analisis AI Python rekomendasi perawatan.';
+    } finally {
+      aiLoading = false;
+    }
+  }
+
   async function loadAll() {
     loading = true;
     error = '';
     try {
       const headers = { Authorization: `Bearer ${auth.token}` };
-      const [sRes, oRes] = await Promise.all([
+      const [sRes, oRes, aiRes] = await Promise.all([
         fetch(`${API_BASE}/services`, { headers }),
-        fetch(`${API_BASE}/services/options`, { headers })
+        fetch(`${API_BASE}/services/options`, { headers }),
+        fetch(`${API_BASE}/services/recommendations`, { headers }).catch(() => null)
       ]);
 
       if (!sRes.ok) {
@@ -301,6 +519,13 @@
         drivers = opts.drivers ?? [];
         openSpjs = opts.openSpjs ?? [];
       }
+      if (aiRes && aiRes.ok) {
+        aiPayload = await aiRes.json();
+        aiError = '';
+      } else if (aiRes) {
+        const body = await aiRes.json().catch(() => ({}));
+        aiError = body.message ?? `Gagal memuat analisis Python AI (${aiRes.status})`;
+      }
     } catch (err) {
       error = err instanceof Error ? err.message : 'Gagal terhubung ke server API.';
     } finally {
@@ -308,7 +533,26 @@
     }
   }
 
-  function openCreateService(preselectedVehicleId?: number) {
+  function addPartItem() {
+    const clean = partDraftName.trim();
+    if (!clean) return;
+    const exists = formParts.some(
+      (p) => p.name.toLowerCase() === clean.toLowerCase() && p.action === partDraftAction
+    );
+    if (!exists) {
+      formParts = [...formParts, { name: clean, action: partDraftAction }];
+    }
+    partDraftName = '';
+  }
+
+  function removePartItem(idx: number) {
+    formParts = formParts.filter((_, i) => i !== idx);
+  }
+
+  function openCreateService(
+    preselectedVehicleId?: number,
+    prefillParts?: string | string[]
+  ) {
     cleanupPreviewBlob();
     editingServiceId = null;
     formMode = 'ROUTINE';
@@ -324,7 +568,22 @@
     formWorkshop = '';
     formInvoiceNo = '';
     formAmountRp = 0;
-    formDescription = '';
+
+    const partsList = Array.isArray(prefillParts)
+      ? Array.from(new Set(prefillParts.map((p) => p.trim()).filter(Boolean)))
+      : prefillParts?.trim()
+        ? [prefillParts.trim()]
+        : [];
+
+    formDescription =
+      partsList.length > 1
+        ? `Perawatan rutin (${partsList.length} item dlm 1 nota): ${partsList.join(', ')}`
+        : partsList.length === 1
+          ? `Perawatan rutin: ${partsList[0]}`
+          : '';
+    formParts = partsList.map((name) => ({ name, action: 'GANTI' }));
+    partDraftName = '';
+    partDraftAction = 'GANTI';
     existingPhotoUrl = null;
     removeExistingPhoto = false;
     formError = '';
@@ -344,6 +603,11 @@
     formInvoiceNo = s.invoiceNumber ?? '';
     formAmountRp = s.amountRp;
     formDescription = s.description;
+    formParts = Array.isArray(s.replacedParts)
+      ? s.replacedParts.map((p) => ({ name: p.name, action: p.action }))
+      : [];
+    partDraftName = '';
+    partDraftAction = 'GANTI';
     existingPhotoUrl = s.invoicePhotoUrl;
     removeExistingPhoto = false;
     formError = '';
@@ -417,8 +681,16 @@
       formError = 'Pilih dokumen SPJ aktif untuk service dalam perjalanan.';
       return;
     }
-    if (!formDescription.trim()) {
-      formError = 'Deskripsi pekerjaan service wajib diisi.';
+    if (partDraftName.trim()) {
+      addPartItem();
+    }
+    const autoDesc =
+      formDescription.trim() ||
+      formParts
+        .map((p) => `${p.action === 'GANTI' ? 'Ganti' : 'Perbaiki'} ${p.name}`)
+        .join(', ');
+    if (!autoDesc) {
+      formError = 'Isi minimal satu part yang diganti/diperbaiki atau deskripsi pekerjaan.';
       return;
     }
     if (Number(formAmountRp) < 0) {
@@ -434,7 +706,8 @@
       fd.append('driverId', formDriverId || '');
       fd.append('serviceDate', formDate);
       fd.append('odometerKm', String(formOdometerKm).trim() ? String(Math.round(Number(formOdometerKm))) : '');
-      fd.append('description', formDescription.trim());
+      fd.append('description', autoDesc);
+      fd.append('replacedParts', JSON.stringify(formParts));
       fd.append('workshopName', formWorkshop.trim());
       fd.append('invoiceNumber', formInvoiceNo.trim());
       fd.append('amountRp', String(Number(formAmountRp) || 0));
@@ -653,6 +926,29 @@
             {vehicles.length} unit
           </span>
         </button>
+
+        <button
+          role="tab"
+          aria-selected={activeTab === 'recommendations'}
+          onclick={() => (activeTab = 'recommendations')}
+          class="flex items-center gap-2.5 rounded-xl px-4 py-2 text-sm font-semibold transition-all duration-200
+            {activeTab === 'recommendations'
+              ? 'bg-white text-slate-900 shadow-[0_4px_12px_-2px_rgba(15,23,42,0.12)] dark:bg-gradient-to-r dark:from-brand-600/90 dark:to-violet-600/80 dark:text-white dark:shadow-[0_6px_16px_-4px_rgba(37,99,235,0.55)]'
+              : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-200'}"
+        >
+          <ClipboardCheck class="size-4" />
+          <span>Rekomendasi Perawatan</span>
+          {#if recUrgentUnitsCount > 0}
+            <span
+              class="rounded-full px-2 py-0.5 text-xs font-bold
+                {activeTab === 'recommendations'
+                  ? 'bg-rose-100 text-rose-700 dark:bg-white/20 dark:text-white'
+                  : 'bg-rose-100 text-rose-700 dark:bg-rose-500/20 dark:text-rose-300'}"
+            >
+              {recUrgentUnitsCount} segera
+            </span>
+          {/if}
+        </button>
       </div>
 
     </div>
@@ -856,13 +1152,28 @@
                       {/if}
                     </td>
 
-                    <!-- Description + Driver -->
+                    <!-- Description + Parts + Driver -->
                     <td class="px-4 py-3.5">
                       <p class="max-w-xs font-medium text-slate-900 dark:text-slate-100">
                         {s.description}
                       </p>
+                      {#if s.replacedParts && s.replacedParts.length > 0}
+                        <div class="mt-1.5 flex max-w-xs flex-wrap gap-1">
+                          {#each s.replacedParts as part, idx (`${part.name}-${idx}`)}
+                            <span
+                              class="inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 text-[10.5px] font-semibold
+                                {part.action === 'GANTI'
+                                  ? 'border-sky-200 bg-sky-50 text-sky-700 dark:border-sky-500/30 dark:bg-sky-500/15 dark:text-sky-300'
+                                  : 'border-amber-200 bg-amber-50 text-amber-700 dark:border-amber-500/30 dark:bg-amber-500/15 dark:text-amber-300'}"
+                            >
+                              <span class="opacity-70">{part.action === 'GANTI' ? 'Ganti' : 'Perbaiki'}:</span>
+                              {part.name}
+                            </span>
+                          {/each}
+                        </div>
+                      {/if}
                       {#if s.driver}
-                        <p class="mt-0.5 text-xs text-slate-400">
+                        <p class="mt-1 text-xs text-slate-400">
                           PIC Crew: {s.driver.name} ({s.driver.nik})
                         </p>
                       {/if}
@@ -1008,8 +1319,13 @@
                       {item.vehicle.plateNumber}
                     </span>
                     <p class="mt-1 font-mono text-[11px] font-semibold text-slate-400">
-                      {item.vehicle.vehicleCode} • {item.vehicle.vehicleType}
+                      {item.vehicle.vehicleCode} • {item.vehicle.vehicleType} • {item.vehicle.engineType === 'GASOLINE' ? 'Bensin' : 'Diesel'}
                     </p>
+                    {#if item.vehicle.brand || item.vehicle.model}
+                      <p class="text-[11px] font-medium text-slate-500 dark:text-slate-300">
+                        {[item.vehicle.brand, item.vehicle.model].filter(Boolean).join(' ')}
+                      </p>
+                    {/if}
                   </div>
                 </div>
 
@@ -1033,7 +1349,8 @@
                   </p>
                   <p
                     class="mt-0.5 text-sm font-bold tabular-nums
-                      {item.kmSinceLastService !== null && item.kmSinceLastService >= 10000
+                      {item.kmSinceLastService !== null &&
+                      item.kmSinceLastService >= (item.vehicle.engineType === 'GASOLINE' ? 5000 : 10000)
                         ? 'text-amber-600 dark:text-amber-400'
                         : 'text-emerald-600 dark:text-emerald-400'}"
                   >
@@ -1080,6 +1397,520 @@
           </div>
         {/each}
       </div>
+    </div>
+  {/if}
+
+  <!-- ========================================================= -->
+  <!-- TAB 3: REKOMENDASI PERAWATAN AI (PYTHON HYBRID ENGINE)    -->
+  <!-- ========================================================= -->
+  {#if activeTab === 'recommendations'}
+    <div in:fly={{ y: 10, duration: 220 }} class="space-y-5">
+      <!-- Python AI Engine Banner -->
+      <div class="relative overflow-hidden rounded-3xl border border-indigo-200/80 bg-gradient-to-r from-slate-900 via-indigo-950 to-slate-900 p-5 text-white shadow-sm dark:border-indigo-500/30">
+        <div class="pointer-events-none absolute -top-16 -right-12 size-56 rounded-full bg-indigo-500/20 blur-3xl"></div>
+        <div class="relative flex flex-col justify-between gap-4 lg:flex-row lg:items-center">
+          <div class="space-y-1.5">
+            <div class="flex flex-wrap items-center gap-2">
+              <span class="inline-flex items-center gap-1.5 rounded-full border border-indigo-400/30 bg-indigo-500/20 px-3 py-0.5 text-[11px] font-bold tracking-wide text-indigo-200">
+                <Cpu class="size-3.5 text-cyan-300" />
+                Python Predictive Maintenance AI {aiPayload?.engine.version ? `v${aiPayload.engine.version}` : ''}
+              </span>
+              {#if aiPayload?.engine.generatedAt}
+                <span class="text-[11px] text-slate-400">
+                  Dianalisis: {new Date(aiPayload.engine.generatedAt).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })}
+                </span>
+              {/if}
+            </div>
+            <h3 class="text-base font-bold tracking-tight text-white sm:text-lg">
+              Prediksi Perawatan Cerdas Berbasis Merk, Tipe, Jenis Mesin &amp; Histori Armada
+            </h3>
+            <div class="flex flex-wrap gap-1.5 pt-1">
+              {#each aiPayload?.engine.methods ?? [
+                'OEM Brand-Model Knowledge Graph (Euro 2/4)',
+                'TF-IDF & Character N-Gram Semantic Matcher',
+                'Weibull Competing-Risks Reliability & RUL',
+                'Bayesian Adaptive Interval Learning',
+                'SPJ Mileage Velocity Forecasting'
+              ] as method}
+                <span class="rounded-lg border border-white/10 bg-white/5 px-2 py-0.5 text-[10.5px] font-medium text-slate-300">
+                  {method}
+                </span>
+              {/each}
+            </div>
+          </div>
+
+          <button
+            type="button"
+            disabled={aiLoading}
+            onclick={loadAiRecommendations}
+            class="inline-flex shrink-0 items-center justify-center gap-2 rounded-xl border border-indigo-400/30 bg-indigo-600 px-4 py-2.5 text-xs font-semibold text-white shadow-lg shadow-indigo-900/40 transition hover:bg-indigo-500 disabled:opacity-60"
+          >
+            <RefreshCw class="size-3.5 {aiLoading ? 'animate-spin' : ''}" />
+            {aiLoading ? 'Menjalankan Python AI...' : 'Analisis Ulang AI'}
+          </button>
+        </div>
+      </div>
+
+      {#if aiError}
+        <div class="flex items-center justify-between gap-3 rounded-2xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-500/30 dark:bg-red-500/10 dark:text-red-300">
+          <div class="flex items-center gap-2.5">
+            <TriangleAlert class="size-4 shrink-0" />
+            <span>{aiError}</span>
+          </div>
+          <button
+            type="button"
+            onclick={loadAiRecommendations}
+            class="rounded-xl bg-red-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-red-700"
+          >
+            Coba Lagi
+          </button>
+        </div>
+      {/if}
+
+      <!-- KPI Keputusan Manager -->
+      <div class="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        <div class="rounded-2xl border border-rose-200/80 bg-white p-4 shadow-xs dark:border-rose-500/20 dark:bg-slate-900">
+          <div class="flex items-center justify-between">
+            <div>
+              <p class="text-xs font-medium text-slate-500 dark:text-slate-400">Perlu Service Segera</p>
+              <p class="mt-1 text-2xl font-bold text-rose-600 dark:text-rose-400">
+                <NumberTicker value={recUrgentUnitsCount} suffix=" unit" />
+              </p>
+            </div>
+            <div class="flex size-10 items-center justify-center rounded-xl bg-rose-50 text-rose-600 dark:bg-rose-500/15 dark:text-rose-400">
+              <ShieldAlert class="size-5" />
+            </div>
+          </div>
+          <p class="mt-2 text-[11px] text-slate-400">Risiko kegagalan Weibull tinggi / melewati batas</p>
+        </div>
+
+        <div class="rounded-2xl border border-amber-200/80 bg-white p-4 shadow-xs dark:border-amber-500/20 dark:bg-slate-900">
+          <div class="flex items-center justify-between">
+            <div>
+              <p class="text-xs font-medium text-slate-500 dark:text-slate-400">Perlu Dijadwalkan</p>
+              <p class="mt-1 text-2xl font-bold text-amber-600 dark:text-amber-400">
+                <NumberTicker value={recSoonUnitsCount} suffix=" unit" />
+              </p>
+            </div>
+            <div class="flex size-10 items-center justify-center rounded-xl bg-amber-50 text-amber-600 dark:bg-amber-500/15 dark:text-amber-400">
+              <Clock class="size-5" />
+            </div>
+          </div>
+          <p class="mt-2 text-[11px] text-slate-400">Sisa umur pakai (RUL) mendekati ambang servis</p>
+        </div>
+
+        <div class="rounded-2xl border border-emerald-200/80 bg-white p-4 shadow-xs dark:border-emerald-500/20 dark:bg-slate-900">
+          <div class="flex items-center justify-between">
+            <div>
+              <p class="text-xs font-medium text-slate-500 dark:text-slate-400">Kondisi Prima</p>
+              <p class="mt-1 text-2xl font-bold text-emerald-600 dark:text-emerald-400">
+                <NumberTicker value={recOkUnitsCount} suffix=" unit" />
+              </p>
+            </div>
+            <div class="flex size-10 items-center justify-center rounded-xl bg-emerald-50 text-emerald-600 dark:bg-emerald-500/15 dark:text-emerald-400">
+              <CheckCircle2 class="size-5" />
+            </div>
+          </div>
+          <p class="mt-2 text-[11px] text-slate-400">Seluruh komponen OEM berada di zona reliabilitas aman</p>
+        </div>
+
+        <div class="rounded-2xl border border-indigo-200/80 bg-white p-4 shadow-xs dark:border-indigo-500/20 dark:bg-slate-900">
+          <div class="flex items-center justify-between">
+            <div>
+              <p class="text-xs font-medium text-slate-500 dark:text-slate-400">Skor Kesehatan Armada</p>
+              <p class="mt-1 text-2xl font-bold text-indigo-600 dark:text-indigo-400">
+                <NumberTicker value={recAvgHealthScore} suffix="/100" />
+              </p>
+            </div>
+            <div class="flex size-10 items-center justify-center rounded-xl bg-indigo-50 text-indigo-600 dark:bg-indigo-500/15 dark:text-indigo-400">
+              <Activity class="size-5" />
+            </div>
+          </div>
+          <p class="mt-2 text-[11px] text-slate-400">
+            {maintenanceRecommendations.length} unit aktif dipantau{recTotalAnomalies > 0 ? ` • ${recTotalAnomalies} anomali terdeteksi` : ''}
+          </p>
+        </div>
+      </div>
+
+      <!-- Filter Bar -->
+      <div class="flex flex-col justify-between gap-3 rounded-2xl border border-slate-200/80 bg-white p-4 sm:flex-row sm:items-center dark:border-slate-800 dark:bg-slate-900">
+        <div class="flex flex-wrap items-center gap-1.5">
+          {#each [
+            { k: 'ALL', l: 'Semua Unit' },
+            { k: 'URGENT', l: 'Segera' },
+            { k: 'SOON', l: 'Perlu Jadwal' },
+            { k: 'OK', l: 'Prima' }
+          ] as f (f.k)}
+            <button
+              type="button"
+              onclick={() => (recPriorityFilter = f.k as 'ALL' | RecPriority)}
+              class="rounded-xl px-3 py-1.5 text-xs font-semibold transition
+                {recPriorityFilter === f.k
+                  ? f.k === 'URGENT'
+                    ? 'bg-rose-600 text-white'
+                    : f.k === 'SOON'
+                      ? 'bg-amber-500 text-white'
+                      : f.k === 'OK'
+                        ? 'bg-emerald-600 text-white'
+                        : 'bg-slate-900 text-white dark:bg-white dark:text-slate-900'
+                  : 'bg-slate-100 text-slate-600 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300'}"
+            >
+              {f.l}
+            </button>
+          {/each}
+        </div>
+
+        <select
+          bind:value={recVehicleFilter}
+          aria-label="Filter kendaraan rekomendasi"
+          class="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-medium text-slate-700 focus:border-brand-400 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+        >
+          <option value="ALL">Semua Armada Aktif</option>
+          {#each vehicles.filter((v) => v.isActive) as v (v.id)}
+            <option value={String(v.id)}>{v.plateNumber} — {v.vehicleCode}</option>
+          {/each}
+        </select>
+      </div>
+
+      <!-- Per-Vehicle AI Decision Cards -->
+      {#if aiLoading && !aiPayload}
+        <div class="rounded-3xl border border-slate-200/80 bg-white py-16 text-center dark:border-slate-800 dark:bg-slate-900">
+          <LoaderCircle class="mx-auto mb-3 size-8 animate-spin text-indigo-500" />
+          <p class="text-sm font-semibold text-slate-700 dark:text-slate-200">
+            Menjalankan Engine Python Predictive Maintenance AI...
+          </p>
+          <p class="mt-1 text-xs text-slate-400">
+            Menganalisis spesifikasi OEM, reliabilitas Weibull, pembelajaran Bayesian &amp; kecepatan km SPJ.
+          </p>
+        </div>
+      {:else if filteredRecommendations.length === 0}
+        <div class="rounded-3xl border border-slate-200/80 bg-white py-14 text-center dark:border-slate-800 dark:bg-slate-900">
+          <CheckCircle2 class="mx-auto mb-2 size-8 text-emerald-500" />
+          <p class="text-sm font-semibold text-slate-700 dark:text-slate-200">
+            Tidak ada unit yang cocok dengan filter ini.
+          </p>
+        </div>
+      {:else}
+        <div class="space-y-5">
+          {#each filteredRecommendations as rec (rec.vehicle.id)}
+            {@const pendingItems = rec.items.filter((i) => i.priority !== 'OK')}
+            {@const selectedForVeh = selectedRecParts[rec.vehicle.id] ?? []}
+            <div class="overflow-hidden rounded-3xl border border-slate-200/80 bg-white shadow-xs dark:border-slate-800 dark:bg-slate-900">
+              <!-- Vehicle AI Card Header -->
+              <div class="flex flex-col justify-between gap-3 border-b border-slate-100 bg-slate-50/70 px-5 py-4 lg:flex-row lg:items-center dark:border-slate-800 dark:bg-slate-800/40">
+                <div class="flex items-start gap-3">
+                  <div
+                    class="flex size-11 shrink-0 items-center justify-center rounded-xl text-white shadow-sm
+                      {rec.overallStatus === 'URGENT'
+                        ? 'bg-gradient-to-br from-rose-500 to-red-600'
+                        : rec.overallStatus === 'SOON'
+                          ? 'bg-gradient-to-br from-amber-500 to-orange-500'
+                          : 'bg-gradient-to-br from-emerald-500 to-teal-600'}"
+                  >
+                    <Truck class="size-5" />
+                  </div>
+                  <div class="space-y-1">
+                    <div class="flex flex-wrap items-center gap-2">
+                      <span class="rounded-md bg-slate-900 px-2 py-0.5 font-mono text-xs font-bold tracking-wider text-white dark:bg-slate-950">
+                        {rec.vehicle.plateNumber}
+                      </span>
+                      <span class="font-mono text-xs font-semibold text-slate-500 dark:text-slate-400">
+                        {rec.vehicle.vehicleCode} • {rec.vehicle.vehicleType}
+                      </span>
+                      <span
+                        class="inline-flex items-center rounded-full border px-2 py-0.5 text-[10.5px] font-semibold
+                          {rec.profile.engineType === 'GASOLINE'
+                            ? 'border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-500/30 dark:bg-emerald-500/15 dark:text-emerald-300'
+                            : 'border-amber-200 bg-amber-50 text-amber-700 dark:border-amber-500/30 dark:bg-amber-500/15 dark:text-amber-300'}"
+                      >
+                        {rec.profile.engineLabel}
+                      </span>
+                      {#if rec.profile.matchedOemId}
+                        <span class="inline-flex items-center gap-1 rounded-full border border-indigo-200 bg-indigo-50 px-2 py-0.5 text-[10.5px] font-semibold text-indigo-700 dark:border-indigo-500/30 dark:bg-indigo-500/15 dark:text-indigo-300">
+                          <Sparkles class="size-3" />
+                          OEM: {rec.profile.matchedOemName} ({Math.round(rec.profile.oemMatchConfidence * 100)}%)
+                        </span>
+                      {/if}
+                      <span class="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-white px-2 py-0.5 text-[11px] font-semibold tabular-nums text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200">
+                        <Gauge class="size-3 text-slate-400" />
+                        {formatNumber(rec.vehicle.currentKm)} km
+                      </span>
+                      <span class="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-white px-2 py-0.5 text-[11px] font-medium tabular-nums text-slate-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300">
+                        <TrendingUp class="size-3 text-brand-500" />
+                        ±{formatNumber(Math.round(rec.profile.avgKmPerDay))} km/hr
+                      </span>
+                    </div>
+                    <p class="text-[11px] text-slate-500 dark:text-slate-400">
+                      {#if rec.vehicle.brand || rec.vehicle.model}
+                        <strong class="font-semibold text-slate-700 dark:text-slate-200">
+                          {[rec.vehicle.brand, rec.vehicle.model].filter(Boolean).join(' ')}
+                        </strong> •
+                      {/if}
+                      {#if rec.vehicle.productionDate}
+                        Produksi: <strong>{formatDate(rec.vehicle.productionDate)}</strong>{rec.profile.mechanicalAgeYears !== null ? ` (${rec.profile.mechanicalAgeYears} thn)` : ''} •
+                      {/if}
+                      {#if rec.vehicle.acquisitionDate}
+                        Perolehan: <strong>{formatDate(rec.vehicle.acquisitionDate)}</strong> •
+                      {:else if rec.vehicle.acquisitionYear}
+                        Perolehan: <strong>{rec.vehicle.acquisitionYear}</strong> •
+                      {/if}
+                      {rec.items.length} komponen dipantau • {rec.totalServiceCount} riwayat service • Laju: {rec.profile.velocitySource}
+                    </p>
+                  </div>
+                </div>
+
+                <!-- Health Score + Priority Pill -->
+                <div class="flex flex-wrap items-center gap-2.5">
+                  <div class="flex items-center gap-2 rounded-xl border border-slate-200/80 bg-white px-3 py-1.5 dark:border-slate-700 dark:bg-slate-900">
+                    <Activity
+                      class="size-4
+                        {rec.healthScore >= 75
+                          ? 'text-emerald-500'
+                          : rec.healthScore >= 45
+                            ? 'text-amber-500'
+                            : 'text-rose-500'}"
+                    />
+                    <div class="leading-tight">
+                      <p class="text-[9.5px] font-bold tracking-wider text-slate-400 uppercase">Health Score</p>
+                      <p class="text-xs font-extrabold tabular-nums text-slate-900 dark:text-white">
+                        {rec.healthScore} / 100
+                      </p>
+                    </div>
+                  </div>
+
+                  <span
+                    class="inline-flex w-fit items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-bold
+                      {rec.overallStatus === 'URGENT'
+                        ? 'border-rose-200 bg-rose-50 text-rose-700 dark:border-rose-500/30 dark:bg-rose-500/15 dark:text-rose-300'
+                        : rec.overallStatus === 'SOON'
+                          ? 'border-amber-200 bg-amber-50 text-amber-700 dark:border-amber-500/30 dark:bg-amber-500/15 dark:text-amber-300'
+                          : 'border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-500/30 dark:bg-emerald-500/15 dark:text-emerald-300'}"
+                  >
+                    <span
+                      class="size-2 rounded-full
+                        {rec.overallStatus === 'URGENT'
+                          ? 'bg-rose-500 animate-pulse'
+                          : rec.overallStatus === 'SOON'
+                            ? 'bg-amber-500'
+                            : 'bg-emerald-500'}"
+                    ></span>
+                    {rec.overallStatus === 'URGENT'
+                      ? 'Prioritas Tinggi'
+                      : rec.overallStatus === 'SOON'
+                        ? 'Perlu Dijadwalkan'
+                        : 'Kondisi Prima'}
+                  </span>
+                </div>
+              </div>
+
+              <!-- AI Advisor Summary & OEM Note + Batch 1-Nota Actions -->
+              <div class="border-b border-slate-100 bg-indigo-50/40 px-5 py-3 dark:border-slate-800 dark:bg-indigo-500/5">
+                <div class="flex flex-col justify-between gap-2.5 lg:flex-row lg:items-center">
+                  <div class="min-w-0 flex-1">
+                    <p class="text-xs font-medium text-slate-700 dark:text-slate-200">
+                      <span class="mr-1.5 font-bold text-indigo-700 dark:text-indigo-300">Ringkasan AI:</span>
+                      {rec.aiSummary}
+                    </p>
+                    {#if rec.profile.oemSummaryNote}
+                      <p class="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
+                        <strong>Catatan Karakteristik OEM:</strong> {rec.profile.oemSummaryNote}
+                      </p>
+                    {/if}
+                  </div>
+
+                  {#if pendingItems.length > 0 && auth.can('service_history', 'create')}
+                    <div class="flex shrink-0 flex-wrap items-center gap-2">
+                      {#if selectedForVeh.length > 0}
+                        <button
+                          type="button"
+                          onclick={() => {
+                            openCreateService(rec.vehicle.id, selectedForVeh);
+                            clearRecParts(rec.vehicle.id);
+                          }}
+                          class="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white shadow-xs transition hover:bg-indigo-700"
+                        >
+                          <Wrench class="size-3.5" />
+                          Catat {selectedForVeh.length} Item Terpilih (1 Nota)
+                        </button>
+                        <button
+                          type="button"
+                          onclick={() => clearRecParts(rec.vehicle.id)}
+                          class="rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300"
+                        >
+                          Batal
+                        </button>
+                      {/if}
+
+                      {#if pendingItems.length >= 2}
+                        <button
+                          type="button"
+                          onclick={() => {
+                            openCreateService(
+                              rec.vehicle.id,
+                              pendingItems.map((i) => i.rule.partSuggestion)
+                            );
+                            clearRecParts(rec.vehicle.id);
+                          }}
+                          class="inline-flex items-center gap-1.5 rounded-xl border border-indigo-200 bg-white px-3 py-1.5 text-xs font-semibold text-indigo-700 transition hover:bg-indigo-50 dark:border-indigo-500/30 dark:bg-slate-900 dark:text-indigo-300 dark:hover:bg-indigo-500/15"
+                        >
+                          <ClipboardCheck class="size-3.5" />
+                          Catat Semua ({pendingItems.length} item) dlm 1 Nota
+                        </button>
+                      {/if}
+                    </div>
+                  {/if}
+                </div>
+                {#if rec.anomalies.length > 0}
+                  <div class="mt-2 space-y-1">
+                    {#each rec.anomalies as anomaly}
+                      <div class="flex items-start gap-1.5 rounded-lg border border-rose-200/80 bg-rose-50 px-2.5 py-1.5 text-[11px] font-medium text-rose-700 dark:border-rose-500/30 dark:bg-rose-500/10 dark:text-rose-300">
+                        <TriangleAlert class="mt-0.5 size-3.5 shrink-0" />
+                        <span><strong>Anomali AI:</strong> {anomaly}</span>
+                      </div>
+                    {/each}
+                  </div>
+                {/if}
+              </div>
+
+              <!-- Component Cards Grid -->
+              <div class="grid gap-3 p-5 md:grid-cols-2 xl:grid-cols-3">
+                {#each rec.items as item (item.rule.id)}
+                  <div
+                    class="flex flex-col justify-between rounded-2xl border p-3.5
+                      {item.priority === 'URGENT'
+                        ? 'border-rose-200/80 bg-rose-50/40 dark:border-rose-500/25 dark:bg-rose-500/5'
+                        : item.priority === 'SOON'
+                          ? 'border-amber-200/80 bg-amber-50/40 dark:border-amber-500/25 dark:bg-amber-500/5'
+                          : 'border-slate-100 bg-slate-50/50 dark:border-slate-800 dark:bg-slate-800/30'}"
+                  >
+                    <div>
+                      <div class="flex items-start justify-between gap-2">
+                        <p class="text-xs font-bold text-slate-900 dark:text-white">
+                          {item.rule.label}
+                        </p>
+                        <span
+                          class="shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold uppercase
+                            {item.priority === 'URGENT'
+                              ? 'bg-rose-600 text-white'
+                              : item.priority === 'SOON'
+                                ? 'bg-amber-500 text-white'
+                                : 'bg-emerald-100 text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300'}"
+                        >
+                          {item.priority === 'URGENT'
+                            ? 'Segera'
+                            : item.priority === 'SOON'
+                              ? 'Jadwalkan'
+                              : 'Aman'}
+                        </span>
+                      </div>
+
+                      <!-- Weibull Failure Risk + Predicted Service Date Pills -->
+                      <div class="mt-2 flex flex-wrap items-center gap-1.5">
+                        <span
+                          class="rounded-md px-1.5 py-0.5 text-[10px] font-bold tabular-nums
+                            {item.failureRiskPercent >= 65
+                              ? 'bg-rose-100 text-rose-700 dark:bg-rose-500/20 dark:text-rose-300'
+                              : item.failureRiskPercent >= 35
+                                ? 'bg-amber-100 text-amber-700 dark:bg-amber-500/20 dark:text-amber-300'
+                                : 'bg-slate-200/70 text-slate-600 dark:bg-slate-800 dark:text-slate-300'}"
+                        >
+                          Risiko Weibull: {item.failureRiskPercent}%
+                        </span>
+                        <span class="rounded-md bg-white/80 px-1.5 py-0.5 text-[10px] font-semibold tabular-nums text-slate-600 ring-1 ring-slate-200/80 dark:bg-slate-900/70 dark:text-slate-300 dark:ring-slate-700">
+                          {item.predictedDaysLeft <= 0
+                            ? 'Jatuh tempo sekarang'
+                            : `Est. ${formatDate(item.predictedServiceDate)} (${item.predictedDaysLeft} hr)`}
+                        </span>
+                      </div>
+
+                      <p class="mt-1.5 text-[11px] leading-relaxed text-slate-600 dark:text-slate-300">
+                        {item.reason}
+                      </p>
+
+                      {#if item.bayesianNote}
+                        <p class="mt-1.5 rounded-lg border border-indigo-200/70 bg-indigo-50/70 px-2 py-1 text-[10.5px] font-medium text-indigo-700 dark:border-indigo-500/25 dark:bg-indigo-500/10 dark:text-indigo-300">
+                          {item.bayesianNote}
+                        </p>
+                      {/if}
+
+                      {#if item.rule.oemSpecNote}
+                        <p class="mt-1.5 text-[10.5px] text-slate-500 dark:text-slate-400">
+                          <em>Spec OEM:</em> {item.rule.oemSpecNote}
+                        </p>
+                      {/if}
+
+                      <!-- Progress Bar -->
+                      <div class="mt-2.5">
+                        <div class="flex justify-between text-[10px] font-medium text-slate-400">
+                          <span>Interval: {formatNumber(item.rule.intervalKm)} km / {item.rule.intervalDays} hr</span>
+                          <span class="tabular-nums font-bold">{item.progressPercent}%</span>
+                        </div>
+                        <div class="mt-1 h-1.5 w-full overflow-hidden rounded-full bg-slate-200/80 dark:bg-slate-700">
+                          <div
+                            class="h-full rounded-full transition-all
+                              {item.priority === 'URGENT'
+                                ? 'bg-rose-500'
+                                : item.priority === 'SOON'
+                                  ? 'bg-amber-500'
+                                  : 'bg-emerald-500'}"
+                            style="width: {Math.max(4, item.progressPercent)}%"
+                          ></div>
+                        </div>
+                      </div>
+
+                      <div class="mt-2 flex flex-wrap items-center justify-between gap-1 text-[10.5px] text-slate-400">
+                        <span>
+                          {#if item.lastDate}
+                            Terakhir ({item.lastAction === 'PERBAIKI' ? 'Perbaiki' : 'Ganti'}): {formatDate(item.lastDate)}{item.lastKm !== null ? ` • ${formatNumber(item.lastKm)} km` : ''}
+                          {:else}
+                            Belum ada riwayat komponen ini
+                          {/if}
+                        </span>
+                        {#if item.estimatedCostRp}
+                          <span class="font-semibold text-slate-500 dark:text-slate-300">
+                            Est. {formatRupiah(item.estimatedCostRp)}
+                          </span>
+                        {/if}
+                      </div>
+                    </div>
+
+                    {#if item.priority !== 'OK' && auth.can('service_history', 'create')}
+                      {@const isSelected = (selectedRecParts[rec.vehicle.id] ?? []).includes(item.rule.partSuggestion)}
+                      <div class="mt-3 flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onclick={() => toggleRecPart(rec.vehicle.id, item.rule.partSuggestion)}
+                          title="Pilih untuk digabung dalam 1 nota service"
+                          class="inline-flex shrink-0 items-center gap-1 rounded-xl border px-2.5 py-1.5 text-[11px] font-semibold transition
+                            {isSelected
+                              ? 'border-indigo-600 bg-indigo-600 text-white'
+                              : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300'}"
+                        >
+                          {#if isSelected}
+                            <Check class="size-3" /> Dipilih
+                          {:else}
+                            <Plus class="size-3" /> Gabung Nota
+                          {/if}
+                        </button>
+                        <button
+                          type="button"
+                          onclick={() => openCreateService(rec.vehicle.id, item.rule.partSuggestion)}
+                          class="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl px-3 py-1.5 text-[11px] font-semibold transition
+                            {item.priority === 'URGENT'
+                              ? 'bg-rose-600 text-white hover:bg-rose-700'
+                              : 'bg-amber-500 text-white hover:bg-amber-600'}"
+                        >
+                          <Wrench class="size-3" /> Catat Service
+                        </button>
+                      </div>
+                    {/if}
+                  </div>
+                {/each}
+              </div>
+            </div>
+          {/each}
+        </div>
+      {/if}
     </div>
   {/if}
 </div>
@@ -1426,22 +2257,99 @@
               </div>
             </div>
 
-            <!-- SECTION 4: Deskripsi Pekerjaan & Suku Cadang (Full Width) -->
-            <div class="space-y-3 border-t border-slate-100 pt-6 dark:border-slate-800">
+            <!-- SECTION 4: Part yang Diganti/Diperbaiki & Deskripsi Pekerjaan -->
+            <div class="space-y-4 border-t border-slate-100 pt-6 dark:border-slate-800">
               <div class="flex items-center gap-2">
                 <span class="flex size-5 items-center justify-center rounded-md bg-brand-50 font-mono text-[11px] font-bold text-brand-700 dark:bg-brand-500/20 dark:text-brand-300">4</span>
                 <h4 class="text-xs font-bold tracking-wider text-slate-500 uppercase dark:text-slate-400">
-                  Rincian Pekerjaan &amp; Penggantian Suku Cadang
+                  Part yang Diganti / Diperbaiki &amp; Rincian Pekerjaan
                 </h4>
               </div>
 
+              <!-- Input Part Terstruktur -->
+              <div class="rounded-2xl border border-slate-200/80 bg-slate-50/70 p-4 dark:border-slate-700 dark:bg-slate-800/40">
+                <label for="s-part-input" class="mb-2 block text-xs font-semibold text-slate-700 dark:text-slate-300">
+                  Daftar Part / Komponen Kendaraan
+                </label>
+                <div class="flex flex-col gap-2 sm:flex-row">
+                  <input
+                    id="s-part-input"
+                    type="text"
+                    list="dl-service-parts"
+                    bind:value={partDraftName}
+                    onkeydown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        addPartItem();
+                      }
+                    }}
+                    placeholder="Ketik nama part (misal: Oli Mesin, Kampas Rem, Filter Solar)..."
+                    class="flex-1 rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm text-slate-900 focus:border-brand-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                  />
+                  <datalist id="dl-service-parts">
+                    {#each COMMON_PARTS as p (p)}
+                      <option value={p}></option>
+                    {/each}
+                  </datalist>
+
+                  <select
+                    bind:value={partDraftAction}
+                    aria-label="Jenis tindakan part"
+                    class="rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-xs font-semibold text-slate-700 focus:border-brand-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+                  >
+                    <option value="GANTI">Diganti</option>
+                    <option value="PERBAIKI">Diperbaiki</option>
+                  </select>
+
+                  <button
+                    type="button"
+                    onclick={addPartItem}
+                    class="inline-flex items-center justify-center gap-1 rounded-xl bg-brand-600 px-3.5 py-2.5 text-xs font-semibold text-white hover:bg-brand-700"
+                  >
+                    <Plus class="size-3.5" /> Tambah
+                  </button>
+                </div>
+
+                {#if formParts.length > 0}
+                  <div class="mt-3 flex flex-wrap gap-2">
+                    {#each formParts as part, idx (`${part.name}-${idx}`)}
+                      <span
+                        class="inline-flex items-center gap-1.5 rounded-xl border px-2.5 py-1 text-xs font-semibold
+                          {part.action === 'GANTI'
+                            ? 'border-sky-200 bg-sky-50 text-sky-700 dark:border-sky-500/30 dark:bg-sky-500/15 dark:text-sky-300'
+                            : 'border-amber-200 bg-amber-50 text-amber-700 dark:border-amber-500/30 dark:bg-amber-500/15 dark:text-amber-300'}"
+                      >
+                        <span class="rounded bg-white/80 px-1 py-0.5 text-[10px] uppercase dark:bg-slate-900/60">
+                          {part.action === 'GANTI' ? 'Ganti' : 'Perbaiki'}
+                        </span>
+                        <span>{part.name}</span>
+                        <button
+                          type="button"
+                          onclick={() => removePartItem(idx)}
+                          aria-label="Hapus part {part.name}"
+                          class="ml-0.5 rounded-full p-0.5 opacity-70 hover:opacity-100"
+                        >
+                          <X class="size-3" />
+                        </button>
+                      </span>
+                    {/each}
+                  </div>
+                {:else}
+                  <p class="mt-2 text-[11px] text-slate-400">
+                    Part yang dicatat akan otomatis dianalisis untuk rekomendasi perawatan rutin kendaraan.
+                  </p>
+                {/if}
+              </div>
+
               <div>
-                <label for="s-desc" class="sr-only">Deskripsi Pekerjaan</label>
+                <label for="s-desc" class="mb-1.5 block text-xs font-semibold text-slate-700 dark:text-slate-300">
+                  Catatan / Rincian Pekerjaan <span class="font-normal text-slate-400">(otomatis terisi jika kosong dan part sudah ditambahkan)</span>
+                </label>
                 <textarea
                   id="s-desc"
-                  rows="4"
+                  rows="3"
                   bind:value={formDescription}
-                  placeholder="Tuliskan rincian perbaikan, jasa mekanik, dan suku cadang yang diganti..."
+                  placeholder="Tuliskan rincian perbaikan, jasa mekanik, atau keluhan driver..."
                   class="w-full rounded-2xl border border-slate-200 bg-white p-4 text-sm leading-relaxed text-slate-900 transition focus:border-brand-500 focus:ring-3 focus:ring-brand-500/15 focus:outline-none dark:border-slate-700 dark:bg-slate-800/80 dark:text-white"
                 ></textarea>
                 <div class="mt-2.5 flex flex-wrap gap-2">
